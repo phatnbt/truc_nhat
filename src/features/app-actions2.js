@@ -173,6 +173,8 @@ async function confirmBillingDecision(event){
     summary=`${person.name}: đã thu ${money(amount)} / ${money(due)}`;
   }else{
     bill.closed=action==="CLOSE_BILL";
+    if(bill.closed)bill.closedAt=editedAt;
+    else delete bill.closedAt;
     message=bill.closed?"Đã chốt sổ":"Đã mở khóa sổ";
     summary=`${message} ${monthLabel(month)}`;
   }

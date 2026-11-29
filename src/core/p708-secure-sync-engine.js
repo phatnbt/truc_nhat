@@ -10,8 +10,8 @@ import {
   doc, collection, query, where, orderBy, limit, onSnapshot, runTransaction, serverTimestamp, FieldPath,
   setDoc, deleteDoc, deleteField, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
-import { assertBillingPeriodUpdate, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261129-2";
-import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261129-2";
+import { assertBillingPeriodUpdate, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261129-3";
+import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261129-3";
 
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
@@ -796,6 +796,51 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       });
     });
   };
+  const editScheduleAssignments=async({weekStart,scheduleId,changes})=>{
+    if(!isAdmin()||!navigator.onLine)throw new Error("Chỉ trưởng phòng đang kết nối mới được chỉnh phân công.");
+    if(!Array.isArray(changes)||!changes.length||new Set(changes.map(change=>change?.taskId)).size!==changes.length){
+      throw new Error("Danh sách thay đổi không hợp lệ.");
+    }
+    const actor=user.uid,epoch=dataGeneration;
+    const result=await runTransaction(db,async tx=>{
+      const room=await tx.get(roomRef),payload=clone(room.data()?.payload),schedule=payload?.schedules?.[weekStart];
+      if(!schedule||schedule.id!==scheduleId||!Array.isArray(schedule.assignments)||payload._sync?.deletedSchedules?.[weekStart])throw new Error("Lịch trực đã thay đổi. Hãy mở lại.");
+      const staleReports=[];
+      for(const {taskId,previousPersonId,memberId} of changes){
+        const task=schedule.assignments.find(item=>item.taskId===taskId);
+        if(!task||(task.cut?null:task.personId||null)!==previousPersonId||task.completed){
+          throw new Error("Phân công hoặc trạng thái vừa thay đổi. Hãy mở lại.");
+        }
+        const member=memberId&&payload.members?.[memberId];
+        if(memberId&&(!Object.prototype.hasOwnProperty.call(payload.members||{},memberId)||!member?.name)){
+          throw new Error("Thành viên đã rời phòng.");
+        }
+        if(memberId===previousPersonId)continue;
+        for(const personId of [previousPersonId,memberId].filter(Boolean)){
+          const report=await tx.get(doc(taskCollection,taskDocId(weekStart,taskId,personId)));
+          if(!report.exists())continue;
+          const data=report.data();
+          if(personId===previousPersonId&&data.scheduleId===scheduleId&&["submitted","approved"].includes(data.status)){
+            throw new Error("Công việc đã có báo cáo. Hãy xử lý báo cáo trước khi đổi người.");
+          }
+          staleReports.push(report.ref);
+        }
+        task.personId=memberId;task.personName=member?.name||"Tạm cắt";task.cut=!member;
+        task.completed=false;task.reassigned=true;task.reason={kind:member?"fixed":"exempt"};
+        delete task.completedAt;
+        delete task.needsRedo;
+      }
+      if(user?.uid!==actor||epoch!==dataGeneration||!isAdmin())throw new Error("Phiên hoặc quyền truy cập đã thay đổi.");
+      schedule.updatedAt=new Date().toISOString();
+      for(const ref of staleReports)tx.delete(ref);
+      tx.update(roomRef,new FieldPath("payload","schedules",weekStart),schedule,
+        "revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp());
+      await writeAudit({action:"UPDATE_SCHEDULE",summary:`Chỉnh phân công tuần ${weekStart}`},tx);
+      return {payload,revision:(Number(room.data()?.revision)||0)+1};
+    });
+    if(user?.uid===actor&&epoch===dataGeneration&&isAdmin())acceptRoomShape(result.payload,result.revision);
+  };
+
   const reviewTaskSwap=async(swapId,approved)=>{
     if(!isAdmin()||!navigator.onLine)throw new Error("Chỉ trưởng phòng đang kết nối mới được duyệt.");
     const actor=user.uid,swapRef=doc(swapCollection,swapId);
@@ -917,7 +962,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     started=false;
   };
   const writes={requestAccess,cancelAccessRequest,dismissAccessRequest,approveRequest,updateAccess,revokeAccess,recordShape,
-    saveOwnPresence,saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,reconcileTaskSubmissions,
+    saveOwnPresence,saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,editScheduleAssignments,reconcileTaskSubmissions,
     deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs,deleteStock};
   for(const key of Object.keys(writes))writes[key]=trackWrite(writes[key]);
   return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,...writes,

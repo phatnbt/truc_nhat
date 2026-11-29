@@ -95,7 +95,9 @@ async function exercise(engine,name,width){
     await setDoc(doc(db,room,"access",member.uid),{active:true,role:"member",memberId:"b",displayName:"Bình",email:member.email});
     await setDoc(doc(db,room),{schemaVersion:5,roomCode:"P708",revision:1,lastAdminUid:admin.uid,lastDeviceId:"fixture",updatedAt:stamp,payload:{
       members:{a:{id:"a",name:"An"},b:{id:"b",name:"Bình"}},presence:{a:true,b:true},schedules:{},settings:{},
-      billingMonths:{[billMonth]:{id:"bill-1",month:billMonth,electricity:10000,water:2000,closed:false,people:{
+      billingMonths:{"2024-09":{id:"old-closed-bill",month:"2024-09",electricity:0,water:0,closed:true,people:{
+        "person:b":{id:"b",memberId:"b",name:"Bình",days:{"1":true},paid:true,paidAmount:0}
+      }},[billMonth]:{id:"bill-1",month:billMonth,electricity:10000,water:2000,closed:false,people:{
         "person:a":{id:"a",memberId:"a",name:"An",days:{"1":true},paid:false,paidAmount:0},
         "person:b":{id:"b",memberId:"b",name:"Bình",days:{"1":true},paid:false,paidAmount:0}
       }},[cycleMonth]:{id:"bill-cycle",month:cycleMonth,cycleMode:"29-28",cycleStart:activeCycle.start,cycleEnd:activeCycle.end,
@@ -157,6 +159,7 @@ async function exercise(engine,name,width){
     await expect(resident.locator("#appThemeColor")).toHaveAttribute("content","#141826");
     await resident.locator("#notificationButton").click();
     await expect(resident.locator("#noticeModal")).toBeVisible();
+    await expect(resident.locator("#noticeList")).toContainText("Không có thông báo mới");
     await resident.locator('[data-close=noticeModal]').click();
     await resident.screenshot({path:`test-results/p708-${name}-dashboard.png`});
 
@@ -166,18 +169,50 @@ async function exercise(engine,name,width){
     await expect(manager.locator("#schedulePreviewModal")).toBeVisible();
     await manager.locator('[data-preview-task=lavabo]').selectOption("b");
     await manager.locator("#confirmScheduleButton").click();
-    await expect(manager.locator("#manualScheduleButton")).toBeDisabled();
+    await expect(manager.locator("#manualScheduleButton")).toBeEnabled();
+    await expect(resident.locator("#kpiTasks")).toHaveText("0/6");
+    await expect(resident.locator("#page-home #homePetDetails")).toHaveCount(0);
+    const manualTask=manager.locator('[data-manual-task="rac"]');
+    await manager.locator("#manualScheduleButton").click();
+    const originalPerson=await manualTask.inputValue();
+    await manualTask.selectOption("");
+    await activate(manager.locator("#saveManualScheduleButton"));
+    await expect(manager.locator("#manualModal")).toBeHidden();
+    await expect.poll(async()=>(await roomPayloadFromServer()).schedules[monday].assignments.find(task=>task.taskId==="rac").cut).toBe(true);
+    if(name==="chromium"){
+      const scheduleId=(await roomPayloadFromServer()).schedules[monday].id;
+      const change={weekStart:monday,scheduleId,changes:[{taskId:"rac",previousPersonId:originalPerson,memberId:null}]};
+      await assert.rejects(manager.evaluate(args=>realtimeEngine.editScheduleAssignments(args),change),/vừa thay đổi/i);
+      await assert.rejects(resident.evaluate(args=>realtimeEngine.editScheduleAssignments(args),change),/trưởng phòng/i);
+    }
+    await manager.locator("#manualScheduleButton").click();
+    await manualTask.selectOption(originalPerson);
+    await activate(manager.locator("#saveManualScheduleButton"));
+    await expect(manager.locator("#manualModal")).toBeHidden();
     await expect(resident.locator("#kpiTasks")).toHaveText("0/6");
     await env.withSecurityRulesDisabled(async context=>{
       // Cover older schedules with missing UI defaults while a member changes presence.
       await updateDoc(doc(context.firestore(),room),new FieldPath("payload","schedules",nextMonday),{
-        id:"qa-upcoming",weekStart:nextMonday,
+        id:"qa-upcoming",weekStart:nextMonday,locked:true,
         assignments:[{taskId:"rac",task:"Chà tường",personId:"b",personName:"Bình",completed:false}]
       },"revision",increment(1));
     });
     const openDuty=link=>hasTouch?link.tap():link.click();
+    await manager.goto(`${base}/#cleaning?week=${nextMonday}`);
+    await expect(manager.locator("#manualScheduleButton")).toBeEnabled();
+    await manager.goto(`${base}/#cleaning?week=${monday}`);
     const nextDuty=resident.locator("#myDutyNext");
     await expect(nextDuty).toHaveAttribute("href",`#my-cleaning?week=${nextMonday}`);
+    await resident.locator("#notificationButton").click();
+    const notices=resident.locator("#noticeList");
+    await expect(notices.locator("[data-open-notice]")).toHaveCount(1);
+    await expect(notices).toContainText("Lịch trực tuần mới");
+    await activate(notices.getByRole("button",{name:/Lịch trực tuần mới/}));
+    await expect(resident).toHaveURL(new RegExp(`#my-cleaning\\?week=${nextMonday}$`));
+    await resident.locator("#notificationButton").click();
+    await expect(notices).toContainText("Không có thông báo mới");
+    await resident.locator('[data-close=noticeModal]').click();
+    await resident.goto(base+"/#home");
     if(name==="chromium"){
       const android=await browser.newPage(devices["Pixel 7"]);
       try{
@@ -222,6 +257,12 @@ async function exercise(engine,name,width){
     await resident.locator('#taskChecklistForm [value="finish"]').check();
     await activate(resident.getByRole("button",{name:"Gửi xác nhận"}));
     await expect(taskRow).toContainText("Chờ xác nhận");
+    if(name==="chromium"){
+      const scheduleId=(await roomPayloadFromServer()).schedules[monday].id;
+      await assert.rejects(manager.evaluate(args=>realtimeEngine.editScheduleAssignments(args),{
+        weekStart:monday,scheduleId,changes:[{taskId:"lavabo",previousPersonId:"b",memberId:"a"}]
+      }),/đã có báo cáo/i);
+    }
     const managerTask=manager.locator("#cleanScheduleBox tr").filter({hasText:"Lavabo"});
     if(name==="chromium"){
       await expect(managerTask.getByRole("button",{name:"Xác nhận",exact:true})).toBeVisible();
@@ -262,6 +303,9 @@ async function exercise(engine,name,width){
     await expect(resident.locator("#cleanScheduleBox tr").filter({hasText:"Lavabo"})).toContainText("Đã xong");
     const approved=await dataFromServer("taskSubmissions",`${monday}__lavabo__b`);
     await expect(taskRow.locator("time")).toHaveAttribute("datetime",roomDateKey(approved.reviewedAt.toMillis()));
+    await manager.locator("#manualScheduleButton").click();
+    await expect(manager.locator('[data-manual-task="lavabo"]')).toBeDisabled();
+    await manager.locator('#manualModal .modal-actions [data-close="manualModal"]').click();
     await expect(resident.locator('#homePetGarden [data-garden-member="b"]')).toContainText("10 EXP");
     await expect(taskRow.getByRole("button",{name:"Yêu cầu làm lại"})).toHaveCount(0);
     manager.once("dialog",dialog=>dialog.accept());
@@ -434,6 +478,18 @@ async function exercise(engine,name,width){
       const payload=await roomPayloadFromServer();
       return payload.billingMonths[billMonth].closedDaysVersion;
     }).toBe(1);
+    await resident.goto(base+"/#home");
+    await expect(resident.locator("#homePaymentBanner")).toBeVisible();
+    await expect(resident.locator("#homePaymentLink")).toHaveAttribute("data-billing-month",billMonth);
+    await expect(resident.locator("#homePaymentAmount")).not.toHaveText("0 đ");
+    await resident.locator("#notificationButton").click();
+    await expect(resident.locator("#noticeList [data-open-notice]")).toHaveCount(1);
+    await expect(resident.locator("#noticeList")).toContainText("Kỳ điện nước vừa chốt");
+    await activate(resident.locator("#noticeMarkAll"));
+    await expect(resident.locator("#noticeList")).toContainText("Không có thông báo mới");
+    await resident.locator('[data-close=noticeModal]').click();
+    await activate(resident.locator("#homePaymentLink"));
+    await expect(resident.locator("#billMonth")).toHaveValue(billMonth);
     await expect(manager.locator("#billingDecisionModal")).toBeHidden();
     await manager.locator('[data-payment="b"]').evaluate(button=>button.scrollIntoView({block:"center",behavior:"instant"}));
     await manager.locator('[data-payment="b"]').press("Enter");
@@ -454,6 +510,9 @@ async function exercise(engine,name,width){
     await activate(manager.locator("#stockForm button[type=submit]"));
     await expect(manager.locator("#stockForm [name=name]")).toHaveValue("");
     await expect(manager.locator("#stockList")).toContainText("Nước giặt");
+    await resident.locator("#notificationButton").click();
+    await expect(resident.locator("#noticeList")).toContainText("Không có thông báo mới");
+    await resident.locator('[data-close=noticeModal]').click();
     await activate(manager.locator("#expenseForm").locator("..").locator("summary"));
     await manager.locator("#expenseForm [name=name]").fill("Mua nước giặt");
     await manager.locator("#expenseForm [name=amount]").fill("10001");

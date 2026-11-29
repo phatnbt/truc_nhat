@@ -96,7 +96,10 @@ function bindStaticEvents(){
     selectedTheme=dark?"dark":"light";
     updateTheme(dark);storageSet("P708_THEME",selectedTheme);
   });
-  $$('[data-go]').forEach(btn=>btn.addEventListener("click",()=>showPage(btn.dataset.go)));
+  $$('[data-go]').forEach(btn=>btn.addEventListener("click",()=>{
+    const {go,cleaningWeek}=btn.dataset;
+    showPage(cleaningWeek?cleaningRoute("all",cleaningWeek):go);
+  }));
   $$('[data-close]').forEach(btn=>btn.addEventListener("click",()=>closeModal(btn.dataset.close)));
   $$(".modal").forEach(modal=>modal.addEventListener("click",e=>{if(e.target===modal)closeModal(modal.id);}));
   document.addEventListener("keydown",event=>{
@@ -113,6 +116,10 @@ function bindStaticEvents(){
   });
   $("#accountButton")?.addEventListener("click",()=>{renderAccessModal();openModal("accessModal");});
   $("#homeSyncButton")?.addEventListener("click",forceSync);
+  $("#homePaymentLink")?.addEventListener("click",event=>{
+    const month=event.currentTarget.dataset.billingMonth;
+    if(validMonthKey(month)){setBillMonth(month);showPage("billing");}
+  });
   $("#homePendingButton")?.addEventListener("click",()=>{
     if(isAdmin())$(".room-queue")?.scrollIntoView({block:"center"});
   });

@@ -60,21 +60,28 @@ function renderMyDutyConnection(){
     :"Đang đồng bộ lịch trực…";
 }
 
+function nextRoomSchedule(today=P708BillingCycle.roomDateKey()){
+  return state.schedules.reduce((next,week)=>week.weekStart>today&&(!next||week.weekStart<next.weekStart)?week:next,null);
+}
+
+function latestClosedBill(){
+  return state.billing.months.reduce((latest,bill)=>bill.closed&&(!latest||bill.month>latest.month)?bill:latest,null);
+}
+
 function renderHome(){
-  const bills=[...state.billing.months].sort((a,b)=>b.month.localeCompare(a.month));
-  const bill=bills.find(item=>item.closed)||bills[0]||{people:[],electricity:0,water:0,month:state.billing.selectedMonth,closed:false};
-  const calc=billCalc(bill),schedule=roomScheduleToday(),myId=myMemberId();
+  const closed=latestClosedBill(),bill=closed||state.billing.months.reduce((latest,item)=>!latest||item.month>latest.month?item:latest,null);
+  const calc=billCalc(bill),schedule=roomScheduleToday(),next=nextRoomSchedule(),myId=myMemberId();
   const mine=myId?calc.people.find(p=>p.memberId===myId):null;
   const balance=person=>{
     if(!person)return 0;
     const due=calc.due[person.id]||0;
     return Math.max(0,due-Math.max(0,Number(person.paidAmount)||0));
   };
-  const taskTotal=schedule?.assignments.filter(a=>!a.cut).length||0;
-  const taskDone=schedule?.assignments.filter(a=>!a.cut&&a.completed).length||0;
+  const displayedWeek=schedule?.assignments.some(task=>!task.cut&&!task.completed)?schedule:next||schedule;
+  const taskTotal=displayedWeek?.assignments.filter(a=>!a.cut).length||0;
+  const taskDone=displayedWeek?.assignments.filter(a=>!a.cut&&a.completed).length||0;
   const present=state.members.filter(m=>state.presence[m.id]!==false).length;
   const unpaidPeople=calc.people.filter(p=>balance(p)>0);
-  const unpaid=unpaidPeople.reduce((sum,p)=>sum+balance(p),0);
   const validSubmissions=relevantTaskSubmissions();
   const submitted=validSubmissions.filter(s=>s.status==="submitted").length;
 
@@ -88,14 +95,19 @@ function renderHome(){
   $("#kpiMembers").textContent=state.members.length;
   $("#kpiPresent").textContent=`${present} có mặt · ${state.members.length-present} vắng`;
   $("#kpiTasks").textContent=`${taskDone}/${taskTotal}`;
-  $("#kpiTaskHint").textContent=schedule?weekRange(schedule.weekStart):"Chưa có lịch";
-  const assigned=[...new Set((schedule?.assignments||[]).filter(task=>!task.cut&&task.personId).map(task=>task.personName))];
-  $("#homeDutyPeople").textContent=assigned.length?`Phụ trách hôm nay · ${assigned.join(", ")}`:"";
+  $("#weekTitle").textContent=displayedWeek&&displayedWeek===next?"Lịch trực tuần mới":"Trực nhật tuần này";
+  $("#kpiTaskHint").textContent=displayedWeek?weekRange(displayedWeek.weekStart):"Chưa có lịch";
+  $("#homeCleaningButton").dataset.cleaningWeek=displayedWeek?.weekStart||"";
   $("#homeWeekProgress").max=taskTotal||1;
   $("#homeWeekProgress").value=taskDone;
-  $("#homeBalanceLabel").textContent=isAdmin()?"Còn phải thu":"Bạn còn phải đóng";
-  $("#kpiUnpaid").textContent=bills.length?money(isAdmin()?unpaid:balance(mine)):"—";
-  $("#kpiUnpaidPeople").textContent=bills.length?monthLabel(bill.month):"Chưa có hóa đơn";
+  const personalBalance=closed?balance(mine):0;
+  const paymentBanner=$("#homePaymentBanner");
+  paymentBanner.hidden=authSession.status!=="active"||!personalBalance;
+  if(!paymentBanner.hidden){
+    $("#homePaymentPeriod").textContent=monthLabel(closed.month);
+    $("#homePaymentAmount").textContent=money(personalBalance);
+    $("#homePaymentLink").dataset.billingMonth=closed.month;
+  }
   const pendingMine=validSubmissions.filter(sub=>myId&&sub.memberId===myId&&sub.status==="submitted").length;
   $("#kpiPending").textContent=isAdmin()?accessRequests.length+submitted:pendingMine;
   $("#kpiPendingHint").textContent=isAdmin()?`${accessRequests.length} tài khoản · ${submitted} việc`:"Việc chờ xác nhận";
@@ -110,12 +122,11 @@ function renderHome(){
     icon:"🧹",title:`${pendingTasks.length} công việc chờ xác nhận`,
     detail:"Thành viên đã báo hoàn thành.",action:cleaningRoute("pending",pendingTasks[0].weekStart),label:"Kiểm tra"
   });
-  if(bill.closed&&unpaidPeople.length)manager.push({
-    icon:"💰",title:`Còn ${money(unpaid)} chưa thu`,
-    detail:`${unpaidPeople.map(p=>p.name).slice(0,3).join(", ")}${unpaidPeople.length>3?"…":""}`,
-    action:"billing",label:"Thu tiền"
+  if(closed&&unpaidPeople.length)manager.push({
+    icon:"💰",title:`${unpaidPeople.length} người chưa đóng điện nước`,
+    detail:monthLabel(closed.month),action:"billing",month:closed.month,label:"Thu tiền"
   });
-  if(calc.people.length&&!bill.closed)manager.push({
+  if(calc.people.length&&!bill?.closed)manager.push({
     icon:"🔓",title:`${monthLabel(bill.month)} chưa chốt sổ`,
     detail:"Kiểm tra ngày ở và hóa đơn trước khi chốt.",action:"billing",label:"Xem"
   });
@@ -131,7 +142,10 @@ function renderHome(){
   $$('[data-manager-action]').forEach(btn=>btn.addEventListener("click",()=>{
     const item=manager[Number(btn.dataset.managerAction)];
     if(item.action==="account"){renderAccessModal();openModal("accessModal");}
-    else showPage(item.action);
+    else{
+      if(item.month)setBillMonth(item.month);
+      showPage(item.action);
+    }
   }));
 
   renderPersonalDuty(schedule);
