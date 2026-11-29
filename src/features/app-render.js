@@ -30,11 +30,13 @@ function renderCleaning(){
   if(!s){
     cleaningScheduleMarkup="";
     delete box.dataset.scheduleId;
-    box.innerHTML=`<div class="empty" style="margin-top:14px">${isAdmin()?"Chọn tuần rồi tạo lịch công bằng.":"Trưởng phòng chưa tạo lịch."}</div>`;
+    box.innerHTML=`<div class="empty">${ui.cleaningWeek||ui.cleaningView==="mine"?"Chưa có lịch trực cho tuần này.":isAdmin()?"Chọn tuần rồi tạo lịch công bằng.":"Trưởng phòng chưa tạo lịch."}</div>`;
   }else{
     const done=s.assignments.filter(a=>!a.cut&&a.completed).length,total=s.assignments.filter(a=>!a.cut).length;
     const replacements=isAdmin()&&s===roomScheduleToday()?suggestReplacements(s):{};
-    const filter=$("#cleanFilter").value;
+    const filter=ui.cleaningView;
+    const start=P708BillingCycle.parseDateKey(s.weekStart);
+    const overdue=!!start&&P708BillingCycle.dateKey(P708BillingCycle.addUtcDays(start,6))<P708BillingCycle.roomDateKey();
     const rows=s.assignments.map((a,index)=>{
       if(filter==="mine"&&(a.cut||a.personId!==myMemberId()))return "";
       if(filter==="pending"&&(a.cut||a.completed))return "";
@@ -54,16 +56,17 @@ function renderCleaning(){
         else if(mine)action=`<div class="task-actions">${sub?"":`<button class="btn small soft" data-start-task="${index}" type="button">Bắt đầu</button><button class="btn small" data-swap-task="${index}" type="button">Đổi việc</button>`}<button class="btn small primary" data-submit-task="${index}" type="button">✓ Tôi đã làm</button></div>`;
         else action='<span class="badge">Chỉ xem</span>';
       }
-      const overdue=dateValue(addDays(parseDate(s.weekStart),6))<P708BillingCycle.roomDateKey();
-      const status=a.cut?"Được miễn":a.completed?"Đã xong":sub?.status==="approved"?"Đã duyệt · chưa khớp lịch":sub?.status==="submitted"?"Chờ xác nhận":sub?.status==="rejected"||a.needsRedo?"Cần làm lại":overdue?"Quá hạn":sub?.status==="in_progress"?"Đang thực hiện":"Chưa thực hiện";
+      const completionDay=cleaningCompletionDay(a,sub);
+      const status=cleaningTaskStatus(a,sub,overdue);
       const suggestion=replacements[a.taskId];
       const task=TASKS.find(t=>t.id===a.taskId);
       const weight=P708CleaningFairness.effectiveTaskWeight(a.taskId,state.settings.weights,task?.w);
-      return `<tr data-task-key="${esc(cleaningTaskKey(a,index))}" class="${mine?"own-task ":""}${a.completed?"done-row":sub?.status==="submitted"?"submitted-row":""}"><td data-label="Công việc"><div><b>${task?.emoji||""} ${esc(a.task)}</b>${a.cut?"":`<small class="task-weight">${formatCleaningPoints(weight)} điểm${mine?" · Việc của bạn":""}</small>`}</div></td><td data-label="Phụ trách"><div class="task-assignee">${a.cut?'<span class="unpaid-text">Tạm cắt</span>':`<span class="task-initial" aria-hidden="true">${esc((a.personName||"?").trim().split(/\\s+/).pop()?.charAt(0)||"?")}</span>${esc(a.personName)}`}${a.reassigned?" · Đã đổi":""}${suggestion?`<small class="replacement-hint">Đề xuất: ${esc(suggestion)}</small>`:""}</div></td><td data-label="Trạng thái">${esc(status)}</td><td data-label="Thao tác">${action}</td></tr>`;
+      return `<tr data-task-key="${esc(cleaningTaskKey(a,index))}" class="${mine?"own-task ":""}${a.completed?"done-row":sub?.status==="submitted"?"submitted-row":""}"><td data-label="Công việc"><div><b>${task?.emoji||""} ${esc(a.task)}</b>${a.cut?"":`<small class="task-weight">${formatCleaningPoints(weight)} điểm${mine?" · Việc của bạn":""}</small>`}</div></td><td data-label="Phụ trách"><div class="task-assignee">${a.cut?'<span class="unpaid-text">Tạm cắt</span>':`<span class="task-initial" aria-hidden="true">${esc((a.personName||"?").trim().split(/\\s+/).pop()?.charAt(0)||"?")}</span>${esc(a.personName)}`}${a.reassigned?" · Đã đổi":""}${suggestion?`<small class="replacement-hint">Đề xuất: ${esc(suggestion)}</small>`:""}</div></td><td data-label="Trạng thái"><span>${esc(status)}${completionDay?`<small class="task-weight"><time datetime="${completionDay}">${completionDay.split("-").reverse().join("/")}</time></small>`:""}</span></td><td data-label="Thao tác">${action}</td></tr>`;
     }).join("");
     const mine=s.assignments.filter(a=>!a.cut&&a.personId===myMemberId());
     const heading=`<div class="schedule-head"><div><h3>${weekRange(s.weekStart)}</h3><p>${s.absentNames?.length?`Vắng: ${esc(s.absentNames.join(", "))}`:"Tất cả thành viên có mặt"}</p>${mine.length?`<p>Việc của bạn: ${mine.filter(a=>a.completed).length}/${mine.length}</p>`:""}</div><span class="badge ${done===total&&total?"success":""}">${done}/${total} xác nhận</span></div>`;
-    const table=rows?`<div class="table-wrap"><table><thead><tr><th>Công việc</th><th>Phụ trách</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="empty">Không có công việc khớp bộ lọc.</p>';
+    const table=rows?`<div class="table-wrap"><table><thead><tr><th>Công việc</th><th>Phụ trách</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      :`<p class="empty">${filter==="mine"?"Bạn không có nhiệm vụ trong tuần này.":"Không có công việc khớp bộ lọc."}</p>`;
     const markup=`<div class="schedule-card">${heading}${table}</div>`;
     if(box.dataset.scheduleId!==s.id||cleaningScheduleMarkup!==markup){
       box.dataset.scheduleId=s.id;
@@ -214,6 +217,7 @@ function renderAudit(){
 
 function renderSync(){
   const home=$("#homeSyncText");if(home)home.textContent=`Phòng ${ROOM_CODE} · ${syncStatus.text}`;
+  renderMyDutyConnection();
   ["#homeSyncButton","#cleanSyncButton","#billSyncButton","#auditSyncButton"].forEach(id=>{const el=$(id);if(el)el.disabled=syncStatus.mode==="syncing";});
 }
 function renderAll(){

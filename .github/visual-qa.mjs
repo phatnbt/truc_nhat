@@ -84,12 +84,15 @@ async function capture(browser,browserName,ref,width){
     for(const view of views){
       await page.evaluate(view=>showPage(view,{instant:true,replace:true}),view);
       if(ref==="working"&&view==="home"){
+        await page.locator("#homePetDetails summary").click();
         await page.locator("#petDecoration").selectOption("leaf");
         const leaf=page.locator("[data-garden-member] .pet-accessory--leaf");
         const equipped=await leaf.waitFor({state:"visible",timeout:2000}).then(()=>true,()=>false);
         if(!equipped)errors.push("Mầm xanh must be visible on the pet");
         if(await page.locator("#floatingPetHost .pet-accessory--leaf").count()!==1)errors.push("Floating pet must wear Mầm xanh");
         if(width===390)await page.locator("[data-garden-member]").screenshot({path:`${out}/${ref}-${browserName}-390-pet-leaf.png`});
+        await page.locator("#homePetDetails").evaluate(details=>details.open=false);
+        await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
       }
       if(ref==="working"&&view==="audit"){
         if(width===390){

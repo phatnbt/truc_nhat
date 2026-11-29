@@ -84,9 +84,32 @@ async function forceSync(){
 }
 
 const VALID_PAGES=new Set(["home","cleaning","billing","resources","audit"]);
-function showPage(page,options={}){
+function cleaningRoute(view="all",week=null){
+  const params=new URLSearchParams();
+  if(view==="pending")params.set("view","pending");
+  if(validDateKey(week))params.set("week",week);
+  const query=params.toString();
+  return `${view==="mine"?"my-cleaning":"cleaning"}${query?"?"+query:""}`;
+}
+function showPage(route,options={}){
+  let [page,search]=String(route||"").split("?",2);
+  const personal=page==="my-cleaning";
+  if(personal)page="cleaning";
   page=VALID_PAGES.has(page)?page:"home";
   if(page==="audit"&&!isAdmin())page="home";
+  let hashPage=page;
+  if(page==="cleaning"){
+    const params=new URLSearchParams(search);
+    const week=params.get("week");
+    const view=personal?"mine":params.get("view")==="pending"?"pending":"all";
+    ui.cleaningWeek=validDateKey(week)?week:null;
+    ui.cleaningView=view;
+    ui.selectedScheduleId=null;
+    $("#cleanFilter").value=view;
+    hashPage=cleaningRoute(view,ui.cleaningWeek);
+    const schedule=currentSchedule();
+    if(schedule)$("#cleanWeek").value=schedule.weekStart;
+  }
   document.body.dataset.page=page;
   $$(".page").forEach(p=>p.classList.toggle("active",p.dataset.page===page));
   $$(".mobile-nav button,.desktop-nav button").forEach(button=>{
@@ -94,7 +117,7 @@ function showPage(page,options={}){
     button.classList.toggle("active",current);
     if(current)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
   });
-  const target=page==="home"?`${location.pathname}${location.search}`:`${location.pathname}${location.search}#${page}`;
+  const target=page==="home"?`${location.pathname}${location.search}`:`${location.pathname}${location.search}#${hashPage}`;
   const current=`${location.pathname}${location.search}${location.hash}`;
   if(options.updateLocation!==false&&current!==target){
     if(options.replace===true)history.replaceState({page},"",target);
@@ -102,6 +125,7 @@ function showPage(page,options={}){
   }
   if(options.scroll!==false)window.scrollTo({top:0,behavior:"instant"});
   if(page==="audit")renderAudit();
+  if(page==="cleaning")renderCleaning();
 }
 const modalFocus=new WeakMap();
 function openModal(id){

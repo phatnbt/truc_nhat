@@ -42,7 +42,7 @@ function weekRange(v){ const s=parseDate(v); if(Number.isNaN(s.getTime()))return
 function timeMs(v){ const n=Date.parse(v||""); return Number.isFinite(n)?n:0; }
 function toast(message,duration=3000){ const el=$("#toast"); if(!el)return; el.textContent=message; el.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove("show"),duration); }
 function defaultState(){ return {members:[],presence:{},schedules:[],billing:{selectedMonth:todayMonth(),months:[]},settings:{weights:Object.fromEntries(TASKS.map(t=>[t.id,t.w])),cleaningPointAdjustments:{},cleaningPointsResetThrough:"",cleaningPointsResetAt:"",cleaningReminder:null},updatedAt:""}; }
-function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null}; }
+function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null,cleaningView:"all",cleaningWeek:null}; }
 
 function normalizeState(input){
   const s={...defaultState(),...(input||{})};
@@ -148,10 +148,18 @@ function myMember(){ return state.members.find(m=>m.id===myMemberId())||null; }
 function requireAdmin(){ if(isAdmin())return true; toast("Chỉ trưởng phòng được thực hiện thao tác này"); return false; }
 function canEditMember(memberId){ return isAdmin() || (myMemberId()&&myMemberId()===memberId); }
 function canEditBillingPerson(person){ return !!person && (isAdmin() || (myMemberId()&&person.memberId===myMemberId())); }
+function roomScheduleToday(today=P708BillingCycle.roomDateKey()){
+  return state.schedules.find(schedule=>{
+    const start=P708BillingCycle.parseDateKey(schedule.weekStart);
+    return start&&schedule.weekStart<=today&&P708BillingCycle.dateKey(P708BillingCycle.addUtcDays(start,6))>=today;
+  })||null;
+}
 function currentSchedule(){
-  if(ui.selectedScheduleId){ const found=state.schedules.find(s=>s.id===ui.selectedScheduleId); if(found)return found; }
-  const latest=[...state.schedules].sort((a,b)=>b.weekStart.localeCompare(a.weekStart))[0]||null;
-  ui.selectedScheduleId=latest?.id||null; return latest;
+  if(ui.cleaningWeek)return state.schedules.find(schedule=>schedule.weekStart===ui.cleaningWeek)||null;
+  const selected=state.schedules.find(schedule=>schedule.id===ui.selectedScheduleId);
+  const today=roomScheduleToday();
+  if(ui.cleaningView==="mine")return today;
+  return selected||today||state.schedules.reduce((latest,schedule)=>!latest||schedule.weekStart>latest.weekStart?schedule:latest,null);
 }
 function currentBill(){ return state.billing.months.find(b=>b.month===state.billing.selectedMonth)||null; }
 function ensureBill(){ let b=currentBill(); if(b)return b; b={id:uid(),month:state.billing.selectedMonth,electricity:0,water:0,closed:false,people:[],updatedAt:nowIso()}; state.billing.months.push(b); return b; }
@@ -165,6 +173,20 @@ function submissionMatchesAssignment(report,schedule,assignment){
 }
 function submissionFor(schedule,assignment){
   return taskSubmissions.find(report=>submissionMatchesAssignment(report,schedule,assignment))||null;
+}
+function cleaningTaskStatus(assignment,report,overdue=false){
+  if(assignment.cut)return "Được miễn";
+  if(assignment.completed)return "Đã xong";
+  if(report?.status==="approved")return "Đã duyệt · chờ đồng bộ lịch";
+  if(report?.status==="submitted")return "Chờ xác nhận";
+  if(report?.status==="rejected"||assignment.needsRedo)return "Cần làm lại";
+  if(overdue)return "Quá hạn";
+  return report?.status==="in_progress"?"Đang thực hiện":"Chưa hoàn thành";
+}
+function cleaningCompletionDay(assignment,report){
+  if(!assignment.completed)return "";
+  const time=report?.status==="approved"&&report.reviewedAt?.toMillis?.()||Date.parse(assignment.completedAt||"");
+  return Number.isFinite(time)?P708BillingCycle.roomDateKey(time):"";
 }
 function isBillPaid(person,due){ return Number(due)>0 && person?.paid===true && Number(person?.paidAmount||0)>=Number(due); }
 function billPaymentState(person,due){ const amount=Number(due)||0; return amount<=0?"none":isBillPaid(person,amount)?"paid":"unpaid"; }

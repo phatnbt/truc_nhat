@@ -34,7 +34,8 @@ async function startCloud(){
         accessRequests=[];accessAccounts=[];auditLogs=[];taskSubmissions=[];taskSwaps=[];
         ui.selectedScheduleId=null;ui.activeBillPersonId=null;
         $$(".modal.show").forEach(modal=>closeModal(modal.id));
-        for(const form of [$("#stockForm"),$("#expenseForm"),$("#roomEventForm"),$("#taskChecklistForm")]){
+        resetStockEditing();
+        for(const form of [$("#expenseForm"),$("#roomEventForm"),$("#taskChecklistForm")]){
           form.reset();delete form.dataset.expenseId;
         }
       }
@@ -103,13 +104,10 @@ function bindStaticEvents(){
   });
   $("#accountButton")?.addEventListener("click",()=>{renderAccessModal();openModal("accessModal");});
   $("#homeSyncButton")?.addEventListener("click",forceSync);
-  $("#homeCleaningButton")?.addEventListener("click",()=>{const week=roomScheduleToday();if(week)selectSchedule(week.id);});
   $("#homePendingButton")?.addEventListener("click",()=>{
     if(isAdmin())$(".room-queue")?.scrollIntoView({block:"center"});
-    else{showPage("cleaning");$("#cleanFilter").value="mine";renderCleaning();}
   });
   $("#signOutButton")?.addEventListener("click",secureSignOut);
-  $("#refreshReminderButton")?.addEventListener("click",()=>{renderHome();renderOptionalNotifications();toast("Đã làm mới nhắc việc");});
   $("#cleaningRulesButton")?.addEventListener("click",()=>{renderCleaningRules();openModal("cleaningRulesModal");});
   $("#sendCleaningReminderButton")?.addEventListener("click",sendCleaningReminder);
 
@@ -118,7 +116,7 @@ function bindStaticEvents(){
   $("#allPresentButton")?.addEventListener("click",setAllPresent);
   $("#resetCleaningPointsButton")?.addEventListener("click",resetAllCleaningPoints);
   $("#createScheduleButton")?.addEventListener("click",createSchedule);
-  $("#cleanFilter")?.addEventListener("change",renderCleaning);
+  $("#cleanFilter")?.addEventListener("change",event=>showPage(cleaningRoute(event.currentTarget.value,ui.cleaningWeek),{scroll:false}));
   $("#cleanHistorySearch")?.addEventListener("input",renderCleaningHistory);
   $("#confirmScheduleButton")?.addEventListener("click",confirmSchedule);
   $("#sendSwapButton")?.addEventListener("click",sendTaskSwap);

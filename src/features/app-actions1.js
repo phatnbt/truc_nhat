@@ -152,15 +152,15 @@ async function confirmSchedule(){
   if(state._sync?.deletedSchedules)delete state._sync.deletedSchedules[week];
   state.schedules.push(schedule);
   state.schedules.sort((a,b)=>a.weekStart.localeCompare(b.weekStart));
+  ui.cleaningWeek=week;
   ui.selectedScheduleId=schedule.id;
   schedulePreview=null;closeModal("schedulePreviewModal");
-  await persist("Đã xác nhận lịch trực",{action:"CREATE_SCHEDULE",summary:`Tạo lịch tuần ${week}`,week,tombstone});
+  const saved=await persist("Đã xác nhận lịch trực",{action:"CREATE_SCHEDULE",summary:`Tạo lịch tuần ${week}`,week,tombstone});
+  showPage(cleaningRoute(ui.cleaningView,saved?week:null),{replace:true,scroll:false});
 }
 function selectSchedule(scheduleId){
-  ui.selectedScheduleId=scheduleId;
-  const s=currentSchedule();
-  if(s)$("#cleanWeek").value=s.weekStart;
-  saveLocal();renderCleaning();
+  const schedule=state.schedules.find(item=>item.id===scheduleId);
+  if(schedule)showPage(cleaningRoute(ui.cleaningView,schedule.weekStart),{scroll:false});
 }
 async function deleteSchedule(){
   if(!requireAdmin())return;
@@ -195,7 +195,7 @@ async function saveManual(){
     if(value==="__CUT__")return {taskId:task.id,task:task.name,personId:null,personName:"Tạm cắt",completed:false,cut:true};
     const m=state.members.find(x=>x.id===value),unchanged=!!m&&old&&!old.cut&&old.personId===m.id;
     return {taskId:task.id,task:task.name,personId:m?.id||null,personName:m?.name||"Không rõ",completed:unchanged?!!old.completed:false,cut:!m,
-      ...(unchanged&&old.needsRedo?{needsRedo:true}:{})};
+      ...(unchanged&&old.needsRedo?{needsRedo:true}:{}),...(unchanged&&old.completedAt?{completedAt:old.completedAt}:{})};
   });
   s.updatedAt=nowIso();
   closeModal("manualModal");

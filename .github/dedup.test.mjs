@@ -2,7 +2,8 @@ import fs from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
 
-const source=fs.readFileSync("app-integrity-fixes.js","utf8");
+const sourceFile="src/features/app-integrity-fixes.js";
+const source=fs.readFileSync(sourceFile,"utf8");
 const days=(count,total=31)=>Object.fromEntries(Array.from({length:total},(_,i)=>[String(i+1),i<count]));
 const monthDays=month=>{
   const [year,mon]=String(month).split("-").map(Number);
@@ -56,7 +57,7 @@ function makeContext({conflict=false}={}){
     relevantTaskSubmissions:()=>[],taskSubmissions:[],monthLabel:value=>value
   };
   vm.createContext(context);
-  vm.runInContext(source,context,{filename:"app-integrity-fixes.js"});
+  vm.runInContext(source,context,{filename:sourceFile});
   return context;
 }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" data-p708-release="20261127-14">
+<html lang="vi" data-p708-release="20261129-1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -11,9 +11,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/icon-32.png">
   <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20261127-14">
-  <link rel="stylesheet" href="./landing-ui.css?v=20261127-14">
-  <link rel="stylesheet" href="./billing-cycle.css?v=20261127-14">
+  <link rel="stylesheet" href="./styles.css?v=20261129-1">
+  <link rel="stylesheet" href="./landing-ui.css?v=20261129-1">
+  <link rel="stylesheet" href="./billing-cycle.css?v=20261129-1">
   <title>Quản lý phòng P708</title>
 </head>
 <body>
@@ -63,42 +63,45 @@
               <p class="week-total"><strong id="kpiTasks">—</strong><span>việc hoàn thành</span></p>
               <progress id="homeWeekProgress" value="0" max="1" aria-label="Tiến độ trực nhật"></progress>
               <p id="kpiTaskHint" class="week-hint">Chưa có lịch</p>
+              <p id="homeDutyPeople" class="week-hint"></p>
               <div class="room-shortcuts"><button class="btn primary" id="homeCleaningButton" data-go="cleaning" type="button">Xem lịch trực</button></div>
-            </div>
-            <div class="week-pet">
-              <img id="homePetArt" src="./icons/pets/cloud-egg.svg" width="108" height="108" alt="">
-              <span id="homePetStage"></span>
             </div>
           </section>
           <section class="home-priority" aria-labelledby="personalReminderTitle">
-            <div class="room-section-head"><h2 id="personalReminderTitle">Việc của bạn</h2><button class="icon-btn" id="refreshReminderButton" type="button" aria-label="Làm mới việc của bạn" title="Làm mới">↻</button></div>
-            <div class="action-list" id="personalReminderList"></div>
+            <h2 id="personalReminderTitle">Trực nhật của tôi</h2>
+            <p id="myDutyConnection" role="status" hidden></p>
+            <p id="myDutyWeek" class="week-hint"></p>
+            <ul id="myDutyTasks" class="my-duty-tasks" hidden></ul>
+            <p id="myDutyReminder" class="week-hint" hidden></p>
+            <div class="duty-links">
+              <a id="openMyCleaning" class="btn primary" href="#my-cleaning">Mở việc của tôi</a>
+              <a id="myDutyNext" class="btn soft" href="#my-cleaning" hidden></a>
+            </div>
           </section>
         </div>
 
         <section class="room-metrics" aria-label="Tổng quan phòng">
           <button class="room-metric" data-go="cleaning" type="button"><span>Thành viên</span><b id="kpiMembers">—</b><small id="kpiPresent"></small></button>
           <button class="room-metric" data-go="billing" type="button"><span id="homeBalanceLabel">Điện nước</span><b id="kpiUnpaid">—</b><small id="kpiUnpaidPeople"></small></button>
-          <button class="room-metric" id="homePendingButton" type="button"><span>Chờ xác nhận</span><b id="kpiPending">—</b><small id="kpiPendingHint"></small></button>
+          <button class="room-metric admin-only" id="homePendingButton" type="button"><span>Chờ xác nhận</span><b id="kpiPending">—</b><small id="kpiPendingHint"></small></button>
         </section>
 
-        <section class="room-secondary">
-          <div class="room-secondary-main">
-            <section class="admin-only room-queue">
-              <div class="room-section-head"><h2>Cần xử lý</h2><button class="btn small" data-go="audit" type="button">Nhật ký</button></div>
-              <div class="action-list" id="managerActionList"></div>
-            </section>
-            <section class="room-utility preview-large" aria-label="Chi phí theo tháng"></section>
-          </div>
-          <section id="homePetGarden" class="home-pet-garden" aria-label="Pet của các thành viên P708"></section>
+        <section class="admin-only room-queue">
+          <div class="room-section-head"><h2>Cần xử lý</h2><button class="btn small" data-go="audit" type="button">Nhật ký</button></div>
+          <div class="action-list" id="managerActionList"></div>
         </section>
 
         <details class="module-section room-details">
-          <summary>Hoạt động và thành viên</summary>
+          <summary>Thông tin và chi phí phòng</summary>
           <div class="room-detail-content">
             <section><h2>Thành viên</h2><div id="homePresence"></div></section>
             <section><h2>Hoạt động gần đây</h2><div id="homeActivity"></div></section>
           </div>
+          <section class="room-utility preview-large" aria-label="Chi phí theo tháng"></section>
+        </details>
+        <details id="homePetDetails" class="module-section room-details">
+          <summary>Thú ảo của phòng</summary>
+          <section id="homePetGarden" class="home-pet-garden" aria-label="Pet của các thành viên P708"></section>
         </details>
       </div>
     </section>
@@ -117,13 +120,13 @@
               <div class="member-list" id="cleanMemberList"></div>
             </div>
           </aside>
-          <section class="card">
+          <section class="card cleaning-board">
             <div class="card-head"><div><h2>Phân công tuần</h2><p>Hạn chế lặp lại cùng một việc ở hai tuần liên tiếp.</p></div></div>
             <div class="card-body">
               <div class="schedule-controls"><div class="field"><label>Tuần bắt đầu</label><input id="cleanWeek" type="date"></div><button class="btn primary admin-only" id="createScheduleButton" type="button">✨ Tạo lịch công bằng</button></div>
               <div class="button-row admin-only"><button class="btn soft" id="manualScheduleButton" type="button">Chỉnh phân công</button><button class="btn danger" id="deleteScheduleButton" type="button">Xóa tuần</button></div>
               <label class="field cleaning-filter">Công việc
-                <select id="cleanFilter"><option value="all">Cả phòng</option><option value="mine">Việc của tôi</option><option value="pending">Chưa hoàn thành</option></select>
+                <select id="cleanFilter"><option value="all">Cả phòng</option><option value="mine">Trực nhật của tôi</option><option value="pending">Chưa hoàn thành</option></select>
               </label>
               <div id="cleanScheduleBox"></div>
               <details class="history-details"><summary>Yêu cầu đổi việc</summary><div id="taskSwapList" class="card-body"></div></details>
@@ -213,7 +216,7 @@
               <div id="stockList"></div>
               <h3>Cần mua</h3><p id="shoppingList"></p>
               <details class="history-details admin-only">
-                <summary>Thêm hoặc sửa vật dụng</summary>
+                <summary id="stockFormTitle">Thêm vật dụng</summary>
                 <form id="stockForm" class="card-body" autocomplete="off">
                   <input name="id" type="hidden">
                   <label class="field">Vật dụng<input name="name" maxlength="80" required></label>
@@ -221,7 +224,10 @@
                   <label class="field">Tồn kho<input name="quantity" type="number" min="0" step="1" required></label>
                   <label class="field">Ngưỡng cần mua<input name="threshold" type="number" min="0" step="1" required value="1"></label>
                   <label class="field">Tình trạng<input name="condition" maxlength="80"></label>
-                  <button class="btn primary" type="submit">Lưu vật dụng</button>
+                  <div class="stock-actions">
+                    <button class="btn primary" type="submit">Lưu vật dụng</button>
+                    <button class="btn" id="cancelStockEdit" type="button" hidden>Hủy sửa</button>
+                  </div>
                 </form>
               </details>
             </div>
@@ -397,7 +403,7 @@
       window.addEventListener("unhandledrejection",function(){if(!ready)mark(phase,"INFO","unhandled-rejection");});
     })();
   </script>
-  <script defer src="./src/boot/pwa-diagnostics.js?v=20261127-14"></script>
-  <script id="p708AppScript" type="module" src="./app.js?v=20261127-14"></script>
+  <script defer src="./src/boot/pwa-diagnostics.js?v=20261129-1"></script>
+  <script id="p708AppScript" type="module" src="./app.js?v=20261129-1"></script>
 </body>
 </html>

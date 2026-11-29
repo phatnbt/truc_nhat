@@ -17,9 +17,47 @@ function relevantTaskSubmissions(){
   });
 }
 
-function roomScheduleToday(){
-  const today=P708BillingCycle.roomDateKey();
-  return state.schedules.find(s=>s.weekStart<=today&&dateValue(addDays(parseDate(s.weekStart),6))>=today)||null;
+let personalDutyMarkup="";
+function renderPersonalDuty(schedule){
+  const memberId=myMemberId(),active=authSession.status==="active",today=P708BillingCycle.roomDateKey();
+  const ownTasks=week=>week?.assignments.filter(task=>memberId&&task.personId===memberId&&!task.cut)||[];
+  const current=active?ownTasks(schedule):[];
+  const next=active?state.schedules.reduce((soonest,week)=>{
+    return week.weekStart>today&&ownTasks(week).length&&(!soonest||week.weekStart<soonest.weekStart)?week:soonest;
+  },null):null;
+  $("#myDutyWeek").textContent=!active?"Đang tải lịch trực…":!memberId?"Tài khoản chưa liên kết với thành viên."
+    :!schedule?"Chưa có lịch trực tuần này.":!current.length?"Tuần này bạn không được phân công.":weekRange(schedule.weekStart);
+  const list=$("#myDutyTasks");
+  const markup=current.map(task=>{
+    const report=submissionFor(schedule,task),completed=cleaningCompletionDay(task,report);
+    const submitted=report?.status==="submitted"?report.submittedAt?.toMillis?.():null;
+    const date=completed||Number.isFinite(submitted)&&P708BillingCycle.roomDateKey(submitted);
+    return `<li><b>${esc(task.task)}</b><span>${cleaningTaskStatus(task,report)}${date?` · ${date.split("-").reverse().join("/")}`:""}</span></li>`;
+  }).join("");
+  if(personalDutyMarkup!==markup){
+    list.innerHTML=markup;
+    personalDutyMarkup=markup;
+  }
+  list.hidden=!current.length;
+  const shared=state.settings?.cleaningReminder,reminder=$("#myDutyReminder");
+  reminder.hidden=!(shared?.weekStart===schedule?.weekStart&&shared?.memberIds?.includes(memberId)&&
+    current.some(task=>!task.completed&&!["submitted","approved"].includes(submissionFor(schedule,task)?.status)));
+  if(!reminder.hidden)reminder.textContent=`${shared.senderName} nhắc bạn hoàn thành việc trực.`;
+  const link=$("#myDutyNext");
+  link.hidden=!next;
+  if(next){
+    link.setAttribute("href",`#${cleaningRoute("mine",next.weekStart)}`);
+    link.textContent=`Lượt tiếp theo · ${weekRange(next.weekStart)}`;
+  }
+  renderMyDutyConnection();
+}
+
+function renderMyDutyConnection(){
+  const notice=$("#myDutyConnection");
+  notice.hidden=authSession.status!=="active"||syncStatus.mode==="online";
+  if(!notice.hidden)notice.textContent=syncStatus.mode==="offline"
+    ?`${navigator.onLine?"Chưa đồng bộ được":"Mất kết nối"} · đang xem dữ liệu gần nhất.`
+    :"Đang đồng bộ lịch trực…";
 }
 
 function renderHome(){
@@ -51,12 +89,10 @@ function renderHome(){
   $("#kpiPresent").textContent=`${present} có mặt · ${state.members.length-present} vắng`;
   $("#kpiTasks").textContent=`${taskDone}/${taskTotal}`;
   $("#kpiTaskHint").textContent=schedule?weekRange(schedule.weekStart):"Chưa có lịch";
+  const assigned=[...new Set((schedule?.assignments||[]).filter(task=>!task.cut&&task.personId).map(task=>task.personName))];
+  $("#homeDutyPeople").textContent=assigned.length?`Phụ trách hôm nay · ${assigned.join(", ")}`:"";
   $("#homeWeekProgress").max=taskTotal||1;
   $("#homeWeekProgress").value=taskDone;
-  const pet=globalThis.P708CleaningStreak;
-  const stage=pet.petStage(pet.memberStreak({schedules:state.schedules,member:myMember()}).current);
-  if($("#homePetArt").getAttribute("src")!==stage.asset)$("#homePetArt").src=stage.asset;
-  $("#homePetStage").textContent=stage.name;
   $("#homeBalanceLabel").textContent=isAdmin()?"Còn phải thu":"Bạn còn phải đóng";
   $("#kpiUnpaid").textContent=bills.length?money(isAdmin()?unpaid:balance(mine)):"—";
   $("#kpiUnpaidPeople").textContent=bills.length?monthLabel(bill.month):"Chưa có hóa đơn";
@@ -72,7 +108,7 @@ function renderHome(){
   const pendingTasks=validSubmissions.filter(s=>s.status==="submitted");
   if(pendingTasks.length)manager.push({
     icon:"🧹",title:`${pendingTasks.length} công việc chờ xác nhận`,
-    detail:"Thành viên đã báo hoàn thành.",action:"cleaning",label:"Kiểm tra"
+    detail:"Thành viên đã báo hoàn thành.",action:cleaningRoute("pending",pendingTasks[0].weekStart),label:"Kiểm tra"
   });
   if(bill.closed&&unpaidPeople.length)manager.push({
     icon:"💰",title:`Còn ${money(unpaid)} chưa thu`,
@@ -98,55 +134,7 @@ function renderHome(){
     else showPage(item.action);
   }));
 
-  const reminders=[];
-  if(authSession.status==="active"){
-    const sharedReminder=state.settings?.cleaningReminder;
-    if(myId&&sharedReminder?.memberIds?.includes(myId)){
-      const reminderSchedule=state.schedules.find(item=>item.weekStart===sharedReminder.weekStart);
-      const pending=(reminderSchedule?.assignments||[]).filter(assignment=>{
-        if(assignment.personId!==myId||assignment.cut||assignment.completed)return false;
-        const submission=submissionFor(reminderSchedule,assignment);
-        return submission?.status!=="submitted"&&submission?.status!=="approved";
-      });
-      if(pending.length)reminders.push({
-        icon:"🔔",title:`${sharedReminder.senderName||"Trưởng phòng"} nhắc bạn hoàn thành việc trực`,
-        detail:`${pending.map(item=>item.task).join(" · ")} · ${weekRange(sharedReminder.weekStart)}`,
-        action:"cleaning",label:"Xem việc"
-      });
-    }
-    if(myId&&schedule){
-      schedule.assignments.forEach((a,index)=>{
-        if(a.personId!==myId||a.cut||a.completed)return;
-        const sub=submissionFor(schedule,a);
-        reminders.push({
-          icon:sub?.status==="submitted"?"⏳":"🧹",
-          title:sub?.status==="submitted"?`${a.task}: đang chờ xác nhận`:`Bạn có việc: ${a.task}`,
-          detail:weekRange(schedule.weekStart),action:"cleaning",label:"Mở",scheduleId:schedule.id
-        });
-      });
-    }
-    if(myId){
-      if(balance(mine)>0){
-        reminders.push({
-          icon:"💳",title:`Điện nước: ${money(balance(mine))}`,
-          detail:bill.closed?"Kỳ đã chốt · số tiền còn lại":"Số tiền tạm tính",
-          action:"billing",label:"Xem"
-        });
-      }
-    }
-  }
-  if(isAdmin()&&!reminders.length)reminders.push({
-    icon:"✅",title:"Không có nhắc việc cá nhân",detail:"Các việc quản trị nằm ở cột bên trái.",action:null,label:null
-  });
-  $("#personalReminderList").innerHTML=reminders.length
-    ?reminders.map((r,i)=>`<div class="action-item"><span class="action-icon">${r.icon}</span><span><b>${esc(r.title)}</b><small>${esc(r.detail)}</small></span>${r.action?`<button class="btn small" data-reminder-action="${i}" type="button">${r.label}</button>`:""}</div>`).join("")
-    :'<div class="empty">Bạn chưa có việc cần nhắc.</div>';
-  $$('[data-reminder-action]').forEach(btn=>btn.addEventListener("click",()=>{
-    const item=reminders[Number(btn.dataset.reminderAction)];
-    if(item.scheduleId)selectSchedule(item.scheduleId);
-    if(item.action==="billing")setBillMonth(bill.month);
-    showPage(item.action);
-  }));
+  renderPersonalDuty(schedule);
   runOptionalFeature("pet-widget",globalThis.P708PetWidget?.refresh);
   runOptionalFeature("utility-chart",globalThis.renderUtilityHeroChart);
   runOptionalFeature("pet-garden",globalThis.renderHomePetGarden);

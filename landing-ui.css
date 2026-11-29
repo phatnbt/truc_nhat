@@ -41,8 +41,8 @@ body,.page{background:var(--bg);color:var(--text)}
 .room-sync-controls{display:flex;align-items:center;gap:6px;max-width:48%}
 .room-sync-controls button{flex:0 0 42px}
 .room-sync{white-space:normal;text-align:right;font-size:.8125rem}
-.room-focus,.room-secondary{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:18px;align-items:start}
-.week-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,35%);gap:10px;align-items:center;background:var(--week-surface);color:var(--week-ink);padding:24px;border:1px solid var(--line);border-radius:var(--radius)}
+.room-focus{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:18px;align-items:start}
+.week-overview{min-width:0;background:var(--week-surface);color:var(--week-ink);padding:24px;border:1px solid var(--line);border-radius:var(--radius)}
 .week-label{font-size:.875rem;font-weight:720;margin:0 0 5px}
 .week-total{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;margin:0 0 8px}
 .week-total strong{font-size:2.125rem;font-variant-numeric:tabular-nums;line-height:1}
@@ -52,24 +52,33 @@ body,.page{background:var(--bg);color:var(--text)}
 .week-summary progress::-webkit-progress-value{background:var(--blue);transition:width var(--duration) ease}
 .week-summary progress::-moz-progress-bar{background:var(--blue)}
 .room-shortcuts{margin-top:13px}
-.week-pet{display:grid;justify-items:center;gap:2px;text-align:center;font-size:.8125rem;font-weight:650}
-.week-pet img{display:block;width:min(100%,108px);height:auto;aspect-ratio:1;object-fit:contain}
 .room-section-head h2,.room-details h2{font-size:1.125rem;margin:0}
 .room-section-head .icon-btn{width:44px;height:44px}
 .home-priority,.room-queue{min-width:0}
-.home-priority .action-list,.room-queue .action-list{padding:8px 0 0}
-.room-focus .action-item,.room-queue .action-item{grid-template-columns:auto minmax(0,1fr) auto;min-width:0;padding:9px;gap:8px;box-shadow:none}
-.room-focus .action-item .btn,.room-queue .action-item .btn{grid-column:auto;width:auto;min-height:40px}
-.room-focus .action-item small,.room-queue .action-item small{font-size:.8125rem;overflow-wrap:anywhere}
+.home-priority{padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
+.home-priority h2{font-size:1.125rem;margin:0}
+.home-priority .week-hint,#myDutyConnection{color:var(--muted)}
+.my-duty-tasks{list-style:none;padding:0;margin:8px 0 0}
+.my-duty-tasks li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.my-duty-tasks span{color:var(--muted);font-size:.8125rem;text-align:right}
+.duty-links,.stock-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.duty-links .btn{min-width:44px;min-height:44px;text-align:center;text-decoration:none}
+.duty-links [hidden],.stock-actions [hidden]{display:none}
+.stock-actions{margin-top:0}
+.stock-row{align-items:center;flex-wrap:wrap}
+.stock-actions button,#cleanScheduleBox button,#taskChecklistModal button,#cleanFilter{min-height:44px;min-width:44px}
+.room-queue .action-list{padding:8px 0 0}
+.room-queue .action-item{grid-template-columns:auto minmax(0,1fr) auto;min-width:0;padding:9px;gap:8px;box-shadow:none}
+.room-queue .action-item .btn{grid-column:auto;width:auto;min-height:44px}
+.room-queue .action-item small{font-size:.8125rem;overflow-wrap:anywhere}
 .action-item b{font-size:.9375rem;overflow-wrap:anywhere}
-.room-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:22px 0;border-block:1px solid var(--line);background:var(--card)}
-.room-metric{min-width:0;display:grid;align-content:start;gap:4px;text-align:left;color:var(--text);padding:14px;background:transparent;border:0;border-right:1px solid var(--line);overflow-wrap:anywhere}
+.room-metrics{display:flex;gap:0;margin:22px 0;border-block:1px solid var(--line);background:var(--card)}
+.room-metric{flex:1;min-width:0;display:grid;align-content:start;gap:4px;text-align:left;color:var(--text);padding:14px;background:transparent;border:0;border-right:1px solid var(--line);overflow-wrap:anywhere}
 .room-metric:last-child{border-right:0}
 .room-metric span{font-size:.875rem;font-weight:650;color:var(--muted)}
 .room-metric b{font-size:1.15rem;font-variant-numeric:tabular-nums}
 .room-metric small{color:var(--muted);font-size:.8125rem}
-.room-secondary-main{display:grid;gap:18px;min-width:0}
-.room-secondary .room-utility{min-height:0;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);min-width:0}
+.room-details .room-utility{min-height:0;padding:16px;background:var(--card);border-top:1px solid var(--line);min-width:0}
 .room-utility .utility-preview{gap:12px}
 .room-utility .utility-preview-head strong{color:var(--text);font-size:1.5rem;letter-spacing:0}
 .room-utility :is(.utility-preview-head small,.utility-legend,.utility-label,.utility-empty){color:var(--muted);font-size:.8125rem;letter-spacing:0}
@@ -79,9 +88,9 @@ body,.page{background:var(--bg);color:var(--text)}
 .room-utility .utility-bar{box-shadow:none}
 .room-utility .utility-bar.electric{background:#e3ab4a}
 .room-utility .utility-bar.water{background:#568ee7}
-.room-secondary .home-pet-garden{margin:0;min-width:0}
-.room-secondary .garden-progress{width:72%;height:5px;accent-color:var(--blue)}
-.room-secondary :is(.pet-aura,.pet-sparkles i){animation:none}
+.room-details .home-pet-garden{margin:0;min-width:0}
+.room-details .garden-progress{width:72%;height:5px;accent-color:var(--blue)}
+.room-details :is(.pet-aura,.pet-sparkles i){animation:none}
 .room-details{margin-top:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
 .room-details>summary{padding:14px;cursor:pointer;font-weight:700}
 .room-detail-content{display:grid;gap:20px;padding:0 14px 14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
@@ -169,7 +178,10 @@ body[data-page="audit"] .floating-pet-host{visibility:hidden;pointer-events:none
   .shell,.app-toolbar-inner{width:calc(100% - 28px)}
   .shell{padding:18px 0 calc(var(--dock) + 32px + env(safe-area-inset-bottom))}
   .app-toolbar-inner{min-height:58px}
-  .room-focus,.room-secondary{grid-template-columns:minmax(0,1fr);gap:16px}
+  .room-focus{grid-template-columns:minmax(0,1fr);gap:16px}
+  .home-priority{order:-1;padding:16px}
+  .duty-links .btn{flex:1 1 auto}
+  #taskChecklistModal .modal-card{max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
   .room-overview h1{font-size:1.55rem}
   .room-overview{margin-bottom:14px}
   .week-overview{padding:16px}
@@ -191,14 +203,12 @@ body[data-page="audit"] .floating-pet-host{visibility:hidden;pointer-events:none
   .toolbar-actions .account-fab{width:44px;padding:0;justify-content:center}
   .app-toolbar-inner,.shell{width:calc(100% - 24px)}
   .room-sync{font-size:.75rem}
-  .week-overview{grid-template-columns:minmax(0,1fr) 82px}
   .room-metric b{font-size:1.0rem}
   .room-metric small{font-size:.75rem}
   .billing-overview{grid-template-columns:repeat(2,minmax(0,1fr))}
   .billing-overview>div{padding:12px}
   .billing-overview>.billing-overview-days{grid-column:1/-1;grid-template-columns:1fr auto;align-items:center;padding:8px 12px}
   .billing-overview-days small{display:none}
-  .home-priority .action-icon{width:32px;height:32px}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;scroll-behavior:auto!important;transition:none!important}
