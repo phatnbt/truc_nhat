@@ -90,6 +90,7 @@ async function capture(browser,browserName,ref,width){
         if(await page.locator(".preview-shell").evaluate(node=>getComputedStyle(node).animationName)!=="none"){
           errors.push("the floating preview should respect reduced motion");
         }
+        await page.locator("#accountButton").click();
         await page.locator("#homePetDetails summary").click();
         await page.locator("#petDecoration").selectOption("leaf");
         const leaf=page.locator("[data-garden-member] .pet-accessory--leaf");
@@ -98,6 +99,7 @@ async function capture(browser,browserName,ref,width){
         if(await page.locator("#floatingPetHost .pet-accessory--leaf").count()!==1)errors.push("Floating pet must wear Mầm xanh");
         if(width===390)await page.locator("[data-garden-member]").screenshot({path:`${out}/${ref}-${browserName}-390-pet-leaf.png`});
         await page.locator("#homePetDetails").evaluate(details=>details.open=false);
+        await page.locator('#accessModal .modal-actions [data-close="accessModal"]').click();
         await page.locator("#toast").evaluate(toast=>toast.classList.remove("show"));
         await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
       }

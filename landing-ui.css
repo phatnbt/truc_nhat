@@ -89,13 +89,29 @@ body[data-page="home"] .home-landing{background:none}
 .preview-card{min-width:0;min-height:124px;padding:17px;border:1px solid var(--preview-border);border-radius:19px;background:var(--preview-surface);box-shadow:0 12px 30px rgba(47,58,110,.06);overflow-wrap:anywhere}
 .preview-card h2{margin:0;color:var(--muted);font-size:.8125rem}
 .preview-card strong{display:block;margin-top:8px;font-size:25px;letter-spacing:-.8px;color:var(--text)}
-.preview-card.preview-large{grid-row:span 2;min-height:258px;background:linear-gradient(145deg,#182044,#222a63 58%,#3a2c72);border-color:rgba(255,255,255,.08);color:#fff}
+.preview-card.preview-large{min-height:258px;background:linear-gradient(145deg,#182044,#222a63 58%,#3a2c72);border-color:rgba(255,255,255,.08);color:#fff}
 .preview-large .utility-preview-head strong{color:#fff;font-size:clamp(20px,2.6vw,34px);line-height:1.08}
 .preview-large .utility-preview-head{flex-wrap:wrap;gap:7px}
 .preview-large .utility-preview-trend{white-space:normal}
 .week-total{margin:0 0 8px}
 .week-total strong{font-variant-numeric:tabular-nums;line-height:1}
 .week-total span,.week-hint{font-size:.8125rem;margin:.3rem 0 0;color:var(--muted)}
+.week-overview{display:grid;align-content:center}
+.home-payment-banner{
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px 20px;
+  padding:16px 20px;margin-bottom:18px;border:1px solid var(--line);border-radius:var(--radius);
+  background:var(--landing-surface);box-shadow:var(--landing-shadow)
+}
+.home-payment-banner h2,.home-payment-banner p{margin:0}
+.home-payment-banner h2{font-size:1rem}
+.home-payment-banner p{color:var(--muted);font-size:.8125rem;margin-top:4px}
+.home-payment-banner strong{color:var(--blue-dark);font-size:clamp(1.125rem,3.5vw,1.625rem);font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.home-payment-banner button,.notice-entry,#noticeMarkAll{min-height:44px}
+.notice-entry{display:flex;align-items:center;gap:12px;padding:10px 12px;text-align:left;width:100%;overflow-wrap:anywhere}
+.notice-entry b{display:block}
+.notice-entry>.bi{color:var(--blue-dark);flex:none}
+.notice-device{display:flex;gap:8px;align-items:center;min-height:44px;color:var(--muted);font-size:.875rem;margin-top:8px}
+.notice-device input{width:18px;height:18px}
 .week-overview progress{display:block;width:100%;height:6px;border:0;border-radius:5px;overflow:hidden;background:var(--line);accent-color:var(--blue)}
 .week-overview progress::-webkit-progress-bar{background:var(--line)}
 .week-overview progress::-webkit-progress-value{background:var(--blue);transition:width var(--duration) ease}
@@ -127,9 +143,9 @@ body[data-page="home"] .home-landing{background:none}
 .room-metric span{font-size:.875rem;font-weight:650;color:var(--muted)}
 .room-metric b{font-size:1.15rem;font-variant-numeric:tabular-nums}
 .room-metric small{color:var(--muted);font-size:.8125rem}
-.room-details .home-pet-garden{margin:0;min-width:0}
-.room-details .garden-progress{width:72%;height:5px;accent-color:var(--blue)}
-.room-details :is(.pet-aura,.pet-sparkles i){animation:none}
+#homePetDetails .home-pet-garden{margin:0;min-width:0}
+#homePetDetails .garden-progress{width:72%;height:5px;accent-color:var(--blue)}
+#homePetDetails :is(.pet-aura,.pet-sparkles i){animation:none}
 .room-details{margin-top:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
 .room-details>summary{padding:14px;cursor:pointer;font-weight:700}
 .room-detail-content{display:grid;gap:20px;padding:0 14px 14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
@@ -252,9 +268,11 @@ body[data-page="audit"] .floating-pet-host{visibility:hidden;pointer-events:none
   .hero-actions{margin-top:18px}
   .hero-actions .btn{flex:1 1 auto}
   .preview-shell{border-radius:23px;padding:9px}
-  .preview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .preview-grid{grid-template-columns:minmax(0,1fr);gap:7px}
   .preview-card{min-height:0;padding:12px}
   .preview-card.preview-large{grid-area:1/1/2/-1;min-height:220px}
+  .home-payment-banner{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);padding:14px}
+  .home-payment-banner button{grid-column:1/-1;justify-self:start}
 }
 @media(max-width:430px){
   .room-brand small,.toolbar-actions .account-copy{display:none}

@@ -25,7 +25,7 @@ function renderCleaning(){
   }
 
   const s=currentSchedule(),box=$("#cleanScheduleBox");
-  $("#manualScheduleButton").disabled=!!s?.locked;
+  $("#manualScheduleButton").disabled=!s||!isAdmin();
   renderRoomCalendar();
   if(!s){
     cleaningScheduleMarkup="";

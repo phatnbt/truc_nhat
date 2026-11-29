@@ -145,7 +145,7 @@ async function confirmSchedule(){
   });
   if(assignments.some(a=>a.personId&&(!state.members.some(m=>m.id===a.personId)||state.presence[a.personId]===false)))return toast("Danh sách có mặt đã đổi. Hãy tạo đề xuất mới.");
   const t=nowIso(),schedule={
-    id:uid(),weekStart:week,createdAt:t,updatedAt:t,locked:true,checklistVersion:1,assignments,
+    id:uid(),weekStart:week,createdAt:t,updatedAt:t,checklistVersion:1,assignments,
     absentNames:absent.map(m=>m.name),absentMemberIds:absent.map(m=>m.id),
     fairnessPolicy:{longAbsenceMinWeeks:2,longAbsenceCredit:"present_average_load",version:2}
   };
@@ -173,34 +173,40 @@ async function deleteSchedule(){
   const ok=await persist("Đã xóa lịch",{action:"DELETE_SCHEDULE",summary:`Xóa lịch tuần ${weekStart}`});
   if(ok)await realtimeEngine?.deleteTaskSubmissionsForWeek(weekStart,s.id).catch(()=>{});
 }
+let manualDraft=null;
 function openManual(){
   if(!requireAdmin())return;
-  const s=currentSchedule();
-  if(!s)return toast("Hãy tạo lịch trước");
-  if(s.locked)return toast("Lịch đã xác nhận.");
-  $("#manualFields").innerHTML=TASKS.map(task=>{
-    const a=s.assignments.find(x=>x.taskId===task.id);
-    return `<div class="field"><label>${task.emoji} ${esc(task.name)}</label><select data-manual-task="${task.id}"><option value="__CUT__" ${a?.cut?"selected":""}>Tạm cắt</option>${state.members.map(m=>`<option value="${m.id}" ${a?.personId===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select></div>`;
+  const schedule=currentSchedule();
+  if(!schedule)return toast("Hãy tạo lịch trước");
+  manualDraft={actor:authSession.user?.uid,weekStart:schedule.weekStart,scheduleId:schedule.id};
+  $("#manualFields").innerHTML=schedule.assignments.map(assignment=>{
+    const task=TASKS.find(item=>item.id===assignment.taskId);
+    const personId=assignment.cut?"":assignment.personId||"";
+    const report=submissionFor(schedule,assignment);
+    const protectedTask=assignment.completed||["submitted","approved"].includes(report?.status);
+    const people=state.members.map(member=>`<option value="${esc(member.id)}"${member.id===personId?" selected":""}>${esc(member.name)}</option>`).join("");
+    const former=personId&&!state.members.some(member=>member.id===personId)?`<option value="${esc(personId)}" selected>${esc(assignment.personName)}</option>`:"";
+    return `<label class="field"><span>${task?.emoji||""} ${esc(assignment.task)}</span><select data-manual-task="${esc(assignment.taskId)}" data-current-person="${esc(personId)}" ${protectedTask?"disabled":""}><option value="">Tạm miễn</option>${former}${people}</select>${protectedTask?`<small>${assignment.completed?"Đã xác nhận · yêu cầu làm lại để đổi người":"Có báo cáo · xử lý trước khi đổi người"}</small>`:""}</label>`;
   }).join("");
+  $("#manualWeek").textContent=weekRange(schedule.weekStart);
   openModal("manualModal");
 }
 async function saveManual(){
-  if(!requireAdmin())return;
-  const s=currentSchedule();
-  if(!s)return;
-  if(s.locked)return toast("Lịch đã xác nhận.");
-  const oldByTask=Object.fromEntries((s.assignments||[]).map(a=>[a.taskId,a]));
-  s.assignments=TASKS.map(task=>{
-    const value=$(`[data-manual-task="${task.id}"]`)?.value,old=oldByTask[task.id];
-    if(value==="__CUT__")return {taskId:task.id,task:task.name,personId:null,personName:"Tạm cắt",completed:false,cut:true};
-    const m=state.members.find(x=>x.id===value),unchanged=!!m&&old&&!old.cut&&old.personId===m.id;
-    return {taskId:task.id,task:task.name,personId:m?.id||null,personName:m?.name||"Không rõ",completed:unchanged?!!old.completed:false,cut:!m,
-      ...(unchanged&&old.needsRedo?{needsRedo:true}:{}),...(unchanged&&old.completedAt?{completedAt:old.completedAt}:{})};
-  });
-  s.updatedAt=nowIso();
-  closeModal("manualModal");
-  const ok=await persist("Đã lưu phân công",{action:"UPDATE_SCHEDULE",summary:`Chỉnh phân công tuần ${s.weekStart}`});
-  if(ok)await realtimeEngine?.reconcileTaskSubmissions({weekStart:s.weekStart,scheduleId:s.id}).catch(()=>{});
+  const draft=manualDraft,button=$("#saveManualScheduleButton");
+  if(!requireAdmin()||!draft||draft.actor!==authSession.user?.uid||button.disabled)return;
+  const {weekStart,scheduleId}=draft;
+  const changes=$$("#manualFields [data-manual-task]:enabled")
+    .filter(select=>select.value!==select.dataset.currentPerson)
+    .map(select=>({taskId:select.dataset.manualTask,previousPersonId:select.dataset.currentPerson||null,memberId:select.value||null}));
+  if(!changes.length){closeModal("manualModal");return;}
+  if(!realtimeEngine)return toast("Chưa kết nối Firebase.");
+  button.disabled=true;
+  try{
+    await realtimeEngine.editScheduleAssignments({weekStart,scheduleId,changes});
+    if(manualDraft===draft)closeModal("manualModal");
+    toast("Đã lưu phân công");
+  }catch(error){toast(error?.message||"Không thể lưu phân công.");}
+  finally{button.disabled=false;}
 }
 const CHECK_ITEMS={
   lavabo:"Rửa lavabo và bồn cầu",san:"Chà sàn và làm sạch miệng cống",quet:"Quét sạch góc phòng và lối đi",
