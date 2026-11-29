@@ -164,6 +164,7 @@ async function exercise(engine,name,width){
     await expect(manager.locator("#manualScheduleButton")).toBeDisabled();
     await expect(resident.locator("#kpiTasks")).toHaveText("0/6");
     await env.withSecurityRulesDisabled(async context=>{
+      // Cover older schedules with missing UI defaults while a member changes presence.
       await updateDoc(doc(context.firestore(),room),new FieldPath("payload","schedules",nextMonday),{
         id:"qa-upcoming",weekStart:nextMonday,
         assignments:[{taskId:"rac",task:"Chà tường",personId:"b",personName:"Bình",completed:false}]
@@ -325,12 +326,14 @@ async function exercise(engine,name,width){
       if(presenceFirst){
         const presence=resident.locator('[data-presence="b"]');
         await expect(resident.locator('[data-presence="a"]')).toBeDisabled();
+        await assert.rejects(resident.evaluate(()=>realtimeEngine.saveOwnPresence({memberId:"a",present:false})),/chính mình/i);
         resident.once("dialog",dialog=>dialog.accept());
         await clickDuringSync(presence,false,false);
         await expect.poll(async()=>(await memberDataFromServer(member.uid))?.presence).toBe(false);
         assert.deepEqual((await memberDataFromServer(member.uid)).billingMonths,{});
         await expect(manager.locator('[data-presence="b"]')).toHaveClass(/off/);
         await expect(resident.locator("#toast")).toHaveText("Đã đánh dấu vắng");
+        assert.equal((await roomPayloadFromServer()).schedules[nextMonday].id,"qa-upcoming");
       }
 
       await resident.goto(base+"/#billing");
@@ -556,7 +559,7 @@ try {
   const selected=process.argv.slice(2).filter(argument=>!argument.startsWith("--"));
   for(const name of selected.length?selected:Object.keys(browsers)){
     try{await exercise(browsers[name][0],name,browsers[name][1]);}
-    catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.message);}
+    catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.stack||error);}
   }
   if(failures.length)process.exitCode=1;
 } finally {await env.cleanup();}

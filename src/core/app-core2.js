@@ -61,12 +61,16 @@ async function persist(message,audit={}){
   state.updatedAt=nowIso();
   saveLocal();renderAll();
   try{
-    await realtimeEngine.recordShape(toSyncShape(state),{
+    const entry={
       ...audit,
       action:audit.action||"UPDATE_DATA",
       summary:audit.summary||message||"Cập nhật dữ liệu",
       targetMemberId:audit.targetMemberId||null
-    });
+    };
+    if(entry.action==="UPDATE_PRESENCE"&&!isAdmin()){
+      const memberId=entry.targetMemberId;
+      await realtimeEngine.saveOwnPresence({memberId,present:state.presence[memberId]!==false,audit:entry});
+    }else await realtimeEngine.recordShape(toSyncShape(state),entry);
     if(message)toast(message);
     return true;
   }catch(error){

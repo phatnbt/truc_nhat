@@ -598,6 +598,16 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     memberDataByUid.set(actor,{uid:actor,...clone(mergedOwn)});rebuild();if(audit?.summary||audit?.action)await writeAudit(audit);emitStatus("online","Đã đồng bộ");return true;
   };
 
+  const saveOwnPresence=async({memberId,present,audit})=>{
+    if(!hasAccess()||memberId!==access?.memberId||!memberId||typeof present!=="boolean"){
+      throw new Error("Bạn chỉ được chỉnh trạng thái của chính mình.");
+    }
+    // Build the member write from the synced room to avoid including UI defaults on old records.
+    const desired=clone(optimisticShape)||{};
+    desired.presence={...desired.presence,[memberId]:present};
+    return recordShape(desired,{...audit,action:"UPDATE_PRESENCE",targetMemberId:memberId});
+  };
+
   const saveBillingDays=async({month,billId,personId,memberId,changes,audit})=>{
     if(!user||!hasAccess())throw new Error("Tài khoản chưa được cấp quyền.");
     if(!navigator.onLine)throw new Error("Đang ngoại tuyến. Hãy kết nối rồi thử lại.");
@@ -907,7 +917,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     started=false;
   };
   const writes={requestAccess,cancelAccessRequest,dismissAccessRequest,approveRequest,updateAccess,revokeAccess,recordShape,
-    saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,reconcileTaskSubmissions,
+    saveOwnPresence,saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,reconcileTaskSubmissions,
     deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs,deleteStock};
   for(const key of Object.keys(writes))writes[key]=trackWrite(writes[key]);
   return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,...writes,

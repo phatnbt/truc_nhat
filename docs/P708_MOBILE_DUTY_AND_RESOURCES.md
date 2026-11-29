@@ -6,7 +6,7 @@
 | --- | --- |
 | **Giữ lại** | Đăng nhập Google, liên kết tài khoản, quản lý thành viên và quyền trưởng phòng. Phân công theo điểm, đổi việc, lịch sử, yêu cầu làm lại, ngày ở, kỳ điện nước 29–28, chi chung, nhật ký và thú ảo tiếp tục dùng các luồng hiện có. Giữ bốn mục điều hướng chính. |
 | **Nâng cấp** | Trang chủ đưa việc của tôi, người phụ trách và tiến độ tuần lên đầu. Hiển thị lượt tiếp theo đã được phân công, trạng thái kết nối và ngày hoàn thành. Danh sách vật dụng có nút sửa và xóa theo từng mục. |
-| **Sửa lỗi** | Bộ lọc cá nhân và tuần lịch được lưu trong đường dẫn. Trang cá nhân chọn tuần chứa ngày hiện tại tại Việt Nam. Trưởng phòng có thể xóa vật dụng bằng giao dịch kiểm tra phiên, quyền và phiên bản dữ liệu trước khi ghi. Biểu mẫu cũ bị từ chối khi vật dụng vừa đổi hoặc đã bị xóa. |
+| **Sửa lỗi** | Bộ lọc cá nhân và tuần lịch được lưu trong đường dẫn. Trang cá nhân chọn tuần chứa ngày hiện tại tại Việt Nam. Điểm danh cá nhân ghi riêng trạng thái của thành viên để dữ liệu lịch cũ không làm gián đoạn thao tác. Trưởng phòng xóa vật dụng qua giao dịch kiểm tra phiên, quyền và phiên bản dữ liệu trước khi ghi. Biểu mẫu cũ bị từ chối khi vật dụng vừa đổi hoặc đã bị xóa. |
 | **Hợp nhất** | Việc cá nhân và lịch cả phòng dùng cùng bảng lịch, quy trình xác nhận và nguồn dữ liệu. Thông tin thành viên, hoạt động và biểu đồ chi phí được gộp vào một mục mở rộng. Vườn thú ảo đặt trong mục có thể thu gọn. |
 | **Loại bỏ** | Bỏ nút làm mới nhắc việc chỉ vẽ lại giao diện, nút nhắc việc cá nhân trùng chức năng và hình minh họa thú ảo lặp trên trang chủ. Xóa bản sao mô-đun sửa dữ liệu ở thư mục gốc vì bộ nạp chỉ sử dụng bản trong `src/features`. Chuyển kiểm thử trùng thành viên sang mô-đun thực tế. |
 
