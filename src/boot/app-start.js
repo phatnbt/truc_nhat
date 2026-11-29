@@ -77,15 +77,24 @@ async function startCloud(){
 }
 
 function bindStaticEvents(){
-  const themeButton=$("#themeButton"),updateTheme=dark=>{
+  const themeButton=$("#themeButton"),systemTheme=matchMedia("(prefers-color-scheme: dark)");
+  let selectedTheme=storageGet("P708_THEME");
+  const updateTheme=dark=>{
     document.documentElement.dataset.theme=dark?"dark":"light";
     themeButton?.setAttribute("aria-pressed",String(dark));
+    if(themeButton)themeButton.title=dark?"Bật chế độ ban ngày":"Bật chế độ ban đêm";
+    $("#appThemeColor").content=dark?"#141826":"#f9fbff";
   };
-  const storedTheme=storageGet("P708_THEME");
-  updateTheme(storedTheme?storedTheme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);
+  const followSystemTheme=()=>{
+    updateTheme(selectedTheme==="dark"||(selectedTheme!=="light"&&systemTheme.matches));
+  };
+  followSystemTheme();
+  if(systemTheme.addEventListener)systemTheme.addEventListener("change",followSystemTheme);
+  else systemTheme.addListener?.(followSystemTheme);
   themeButton?.addEventListener("click",()=>{
     const dark=document.documentElement.dataset.theme!=="dark";
-    updateTheme(dark);storageSet("P708_THEME",dark?"dark":"light");
+    selectedTheme=dark?"dark":"light";
+    updateTheme(dark);storageSet("P708_THEME",selectedTheme);
   });
   $$('[data-go]').forEach(btn=>btn.addEventListener("click",()=>showPage(btn.dataset.go)));
   $$('[data-close]').forEach(btn=>btn.addEventListener("click",()=>closeModal(btn.dataset.close)));

@@ -148,8 +148,13 @@ async function exercise(engine,name,width){
     await expect(manager.locator("#homeDate")).toHaveText(await resident.locator("#homeDate").innerText());
     const overflow=await resident.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
     assert.equal(overflow,false,"dashboard fits the viewport");
+    await resident.emulateMedia({colorScheme:"dark"});
+    await expect(resident.locator("html")).toHaveAttribute("data-theme","dark");
+    await resident.emulateMedia({colorScheme:"light"});
+    await expect(resident.locator("html")).toHaveAttribute("data-theme","light");
     await resident.locator("#themeButton").click();
     await expect(resident.locator("html")).toHaveAttribute("data-theme","dark");
+    await expect(resident.locator("#appThemeColor")).toHaveAttribute("content","#141826");
     await resident.locator("#notificationButton").click();
     await expect(resident.locator("#noticeModal")).toBeVisible();
     await resident.locator('[data-close=noticeModal]').click();
@@ -199,6 +204,7 @@ async function exercise(engine,name,width){
     await openDuty(nextDuty);
     await expect(resident.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id","qa-upcoming");
     await resident.reload();
+    await expect(resident.locator("#themeButton")).toHaveAttribute("aria-pressed","true");
     await expect(resident.locator("#cleanFilter")).toHaveValue("mine");
     await expect(resident.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id","qa-upcoming");
     await resident.goto(base+"/#home");
