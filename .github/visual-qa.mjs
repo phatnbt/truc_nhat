@@ -84,12 +84,22 @@ async function capture(browser,browserName,ref,width){
     for(const view of views){
       await page.evaluate(view=>showPage(view,{instant:true,replace:true}),view);
       if(ref==="working"&&view==="home"){
+        const chart=page.getByRole("region",{name:"Chi phí điện nước theo tháng"});
+        await chart.locator(".utility-month").first().waitFor();
+        if(!await chart.isVisible())errors.push("the utility chart should be visible without opening a disclosure");
+        if(await page.locator(".preview-shell").evaluate(node=>getComputedStyle(node).animationName)!=="none"){
+          errors.push("the floating preview should respect reduced motion");
+        }
+        await page.locator("#homePetDetails summary").click();
         await page.locator("#petDecoration").selectOption("leaf");
         const leaf=page.locator("[data-garden-member] .pet-accessory--leaf");
         const equipped=await leaf.waitFor({state:"visible",timeout:2000}).then(()=>true,()=>false);
         if(!equipped)errors.push("Mầm xanh must be visible on the pet");
         if(await page.locator("#floatingPetHost .pet-accessory--leaf").count()!==1)errors.push("Floating pet must wear Mầm xanh");
         if(width===390)await page.locator("[data-garden-member]").screenshot({path:`${out}/${ref}-${browserName}-390-pet-leaf.png`});
+        await page.locator("#homePetDetails").evaluate(details=>details.open=false);
+        await page.locator("#toast").evaluate(toast=>toast.classList.remove("show"));
+        await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
       }
       if(ref==="working"&&view==="audit"){
         if(width===390){
@@ -121,6 +131,14 @@ async function capture(browser,browserName,ref,width){
         await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
         const widthUsed=await page.evaluate(()=>document.documentElement.scrollWidth);
         if(widthUsed>width)errors.push(`${view} ${theme}: ${widthUsed} > ${width}`);
+        if(ref==="working"&&view==="home"){
+          const bounds=await page.locator(".preview-shell").boundingBox();
+          if(!bounds||bounds.x<0||bounds.x+bounds.width>width)errors.push(`utility preview outside the viewport in ${theme}`);
+          const palette=await page.locator(".preview-large").evaluate(node=>getComputedStyle(node).backgroundImage);
+          if(!palette.includes("rgb(24, 32, 68)")||!palette.includes("rgb(58, 44, 114)")){
+            errors.push(`missing historic utility gradient in ${theme}`);
+          }
+        }
         if(ref==="working"&&theme==="dark"){
           const selector="#page-"+view+" h1";
           const contrastReady=await page.waitForFunction(selector=>{
@@ -142,6 +160,9 @@ async function capture(browser,browserName,ref,width){
           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           const selectors=[".audit-kpis b",".audit-kpis span",".retention-note",".audit-group summary b",".audit-item b",".audit-item small",".audit-time"];
           errors.push(...(await checkContrast(page,selectors)).map(error=>`audit ${theme}: ${error}`));
+        }
+        if(ref==="working"&&view==="cleaning"){
+          errors.push(...(await checkContrast(page,[".schedule-head .badge"])).map(error=>`cleaning ${theme}: ${error}`));
         }
         if([390,1440].includes(width))await page.screenshot({path:`${out}/${ref}-${browserName}-${width}-${theme}-${view}.png`});
       }

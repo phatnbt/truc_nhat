@@ -68,9 +68,9 @@ function renderNotificationCenter(){
       const item=notices[Number(button.dataset.openNotice)];
       saveNoticePreferences(key,{...prefs,read:[...new Set([...prefs.read,item.id])].slice(-200)});
       closeModal("noticeModal");
-      if(item.scheduleId)selectSchedule(item.scheduleId);
       if(item.month)setBillMonth(item.month);
-      showPage(item.page);
+      const schedule=state.schedules.find(entry=>entry.id===item.scheduleId);
+      showPage(item.page==="cleaning"?cleaningRoute(isAdmin()?"all":"mine",schedule?.weekStart):item.page);
     };
   }
   if(key&&prefs.local&&window.Notification?.permission==="granted"&&syncStatus.mode==="online"){

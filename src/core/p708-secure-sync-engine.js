@@ -8,10 +8,10 @@ import {
 import {
   initializeFirestore, getFirestore, memoryLocalCache, connectFirestoreEmulator,
   doc, collection, query, where, orderBy, limit, onSnapshot, runTransaction, serverTimestamp, FieldPath,
-  setDoc, deleteDoc, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
+  setDoc, deleteDoc, deleteField, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
-import { assertBillingPeriodUpdate, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261127-14";
-import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261127-14";
+import { assertBillingPeriodUpdate, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261129-2";
+import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261129-2";
 
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
@@ -598,6 +598,16 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     memberDataByUid.set(actor,{uid:actor,...clone(mergedOwn)});rebuild();if(audit?.summary||audit?.action)await writeAudit(audit);emitStatus("online","Đã đồng bộ");return true;
   };
 
+  const saveOwnPresence=async({memberId,present,audit})=>{
+    if(!hasAccess()||memberId!==access?.memberId||!memberId||typeof present!=="boolean"){
+      throw new Error("Bạn chỉ được chỉnh trạng thái của chính mình.");
+    }
+    // Build the member write from the synced room to avoid including UI defaults on old records.
+    const desired=clone(optimisticShape)||{};
+    desired.presence={...desired.presence,[memberId]:present};
+    return recordShape(desired,{...audit,action:"UPDATE_PRESENCE",targetMemberId:memberId});
+  };
+
   const saveBillingDays=async({month,billId,personId,memberId,changes,audit})=>{
     if(!user||!hasAccess())throw new Error("Tài khoản chưa được cấp quyền.");
     if(!navigator.onLine)throw new Error("Đang ngoại tuyến. Hãy kết nối rồi thử lại.");
@@ -686,7 +696,11 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       if(!schedule||schedule.id!==task.scheduleId||payload._sync?.deletedSchedules?.[task.weekStart])throw new Error("Lịch trực tương ứng không còn tồn tại.");
       const assignment=(schedule.assignments||[]).find(a=>a?.taskId===task.taskId&&a?.personId===task.memberId&&!a?.cut);
       if(!assignment||assignment.completed)throw new Error("Phân công hoặc trạng thái đã thay đổi; hãy kiểm tra lại lịch.");
-      if(status==="approved"){assignment.completed=true;delete assignment.needsRedo;schedule.updatedAt=new Date().toISOString();}
+      if(status==="approved"){
+        assignment.completed=true;
+        assignment.completedAt=schedule.updatedAt=new Date().toISOString();
+        delete assignment.needsRedo;
+      }
       tx.set(ref,{...task,status,reviewNote:String(note||"").slice(0,300),reviewedBy:user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});
       if(status==="approved")tx.update(roomRef,new FieldPath("payload","schedules",task.weekStart),schedule,
         "revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp());
@@ -709,7 +723,9 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       if(user?.uid!==actor||epoch!==dataGeneration||!isAdmin())throw new Error("Phiên hoặc quyền truy cập đã thay đổi.");
       if(report.data()?.scheduleId===scheduleId&&report.data()?.status==="submitted")
         throw new Error("Thành viên đang chờ xác nhận. Hãy dùng Xác nhận hoặc Làm lại.");
-      assignment.completed=true;delete assignment.needsRedo;schedule.updatedAt=new Date().toISOString();
+      assignment.completed=true;
+      assignment.completedAt=schedule.updatedAt=new Date().toISOString();
+      delete assignment.needsRedo;
       tx.update(roomRef,new FieldPath("payload","schedules",weekStart),schedule,
         "revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp());
       await writeAudit({action:"UPDATE_TASK",summary:`${assignment.task||taskId}: Đã xong`,targetMemberId:memberId},tx);
@@ -738,6 +754,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
           reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});
       }
       assignment.completed=false;
+      delete assignment.completedAt;
       assignment.needsRedo=true;
       schedule.updatedAt=new Date().toISOString();
       tx.update(roomRef,new FieldPath("payload","schedules",weekStart),schedule,
@@ -746,6 +763,25 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       return {payload,revision:(Number(room.data()?.revision)||0)+1};
     });
     if(result&&user?.uid===actor&&epoch===dataGeneration&&isAdmin())acceptRoomShape(result.payload,result.revision);
+  };
+  const deleteStock=async({id,expected})=>{
+    if(!isAdmin()||!navigator.onLine)throw new Error("Chỉ trưởng phòng đang kết nối mới được xóa vật dụng.");
+    if(!id||expected?.id!==id)throw new Error("Không tìm thấy vật dụng.");
+    const actor=user.uid,epoch=dataGeneration;
+    const result=await runTransaction(db,async tx=>{
+      const room=await tx.get(roomRef),payload=clone(room.data()?.payload);
+      if(user?.uid!==actor||epoch!==dataGeneration||!isAdmin())throw new Error("Phiên hoặc quyền truy cập đã thay đổi.");
+      const current=payload?.resources?.inventory?.[id];
+      if(!current)return null;
+      if(diffJson(current,expected).length)throw new Error("Vật dụng vừa thay đổi. Hãy kiểm tra lại trước khi xóa.");
+      delete payload.resources.inventory[id];
+      tx.update(roomRef,new FieldPath("payload","resources","inventory",id),deleteField(),
+        "revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp());
+      await writeAudit({action:"DELETE_STOCK",summary:`Xóa vật dụng: ${current.name}`},tx);
+      return {payload,revision:(Number(room.data()?.revision)||0)+1};
+    });
+    if(result&&user?.uid===actor&&epoch===dataGeneration&&isAdmin())acceptRoomShape(result.payload,result.revision);
+    return !!result;
   };
   const requestTaskSwap=async({weekStart,scheduleId,taskId,otherTaskId,otherMemberId})=>{
     const memberId=access?.memberId;
@@ -881,8 +917,8 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     started=false;
   };
   const writes={requestAccess,cancelAccessRequest,dismissAccessRequest,approveRequest,updateAccess,revokeAccess,recordShape,
-    saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,reconcileTaskSubmissions,
-    deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs};
+    saveOwnPresence,saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,reconcileTaskSubmissions,
+    deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs,deleteStock};
   for(const key of Object.keys(writes))writes[key]=trackWrite(writes[key]);
   return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,...writes,
     hasPendingWork:()=>authRestoring||signingIn||activeWrites>0||pendingRoomWrite};

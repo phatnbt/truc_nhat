@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="vi" data-p708-release="20261127-14">
+<html lang="vi" data-p708-release="20261129-2">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
+  <meta id="appThemeColor" name="theme-color" content="#f9fbff">
   <meta name="application-name" content="P708 Manager">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -11,23 +11,34 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/icon-32.png">
   <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20261127-14">
-  <link rel="stylesheet" href="./landing-ui.css?v=20261127-14">
-  <link rel="stylesheet" href="./billing-cycle.css?v=20261127-14">
+  <script>
+    (function(){
+      var dark=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;
+      try {
+        var stored=localStorage.getItem("P708_THEME");
+        if(stored==="dark"||stored==="light")dark=stored==="dark";
+      } catch(error) {}
+      document.documentElement.dataset.theme=dark?"dark":"light";
+      document.getElementById("appThemeColor").content=dark?"#141826":"#f9fbff";
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css?v=20261129-2">
+  <link rel="stylesheet" href="./landing-ui.css?v=20261129-2">
+  <link rel="stylesheet" href="./billing-cycle.css?v=20261129-2">
   <title>Quản lý phòng P708</title>
 </head>
 <body>
   <header class="app-toolbar" inert>
-    <div class="app-toolbar-inner">
+    <div class="app-toolbar-inner landing-nav">
       <button class="room-brand" data-go="home" type="button" aria-label="Trang chủ P708">
-        <img src="./icons/icon-192.png" alt="" width="36" height="36"><span>P708 <small>PHÒNG SINH HOẠT</small></span>
+        <span class="brand-symbol" aria-hidden="true">P</span><span>P708 <small>PHÒNG SINH HOẠT</small></span>
       </button>
       <nav class="desktop-nav" aria-label="Điều hướng phòng">
         <button data-go="home" type="button">Tổng quan</button><button data-go="cleaning" type="button">Trực nhật</button>
         <button data-go="billing" type="button">Điện nước</button><button data-go="resources" type="button">Vật dụng</button>
       </nav>
       <div class="toolbar-actions">
-        <button class="icon-btn" id="themeButton" type="button" aria-label="Chế độ tối" aria-pressed="false" title="Chế độ tối">◐</button>
+        <button class="icon-btn" id="themeButton" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" title="Bật chế độ ban đêm"><span aria-hidden="true">◐</span></button>
         <button class="icon-btn nav-notify" id="notificationButton" type="button" aria-label="Thông báo">🔔<b id="noticeCount"></b></button>
         <button class="account-fab" id="accountButton" type="button" aria-label="Tài khoản và phân quyền">
           <span class="account-avatar" id="accountAvatar">👤</span>
@@ -49,49 +60,68 @@
   </div>
 
   <main inert>
-    <section class="page active room-dashboard" id="page-home" data-page="home">
+    <section class="page active home-landing" id="page-home" data-page="home">
+      <div class="home-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="home-grid-overlay" aria-hidden="true"></div>
       <div class="shell home-shell">
-        <header class="room-overview">
-          <div><p id="homeDate"></p><h1 id="homeGreeting">Phòng P708</h1></div>
-          <div class="room-sync-controls"><span class="room-sync" id="homeSyncText" role="status">Đang kết nối…</span><button class="icon-btn" id="homeSyncButton" type="button" aria-label="Đồng bộ lại" title="Đồng bộ lại">↻</button></div>
+        <header class="hero-panel">
+          <div class="hero-copy">
+            <div class="hero-meta"><p id="homeDate"></p><p id="homeGreeting">Phòng P708</p></div>
+            <h1>Quản lý phòng <span class="gradient-text">gọn hơn mỗi ngày.</span></h1>
+            <div class="hero-actions room-shortcuts">
+              <button class="btn primary hero-primary" id="homeCleaningButton" data-go="cleaning" type="button">🧹 Xem lịch trực <span>→</span></button>
+              <button class="btn hero-secondary" data-go="billing" type="button">⚡ Điện &amp; nước</button>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <div class="hero-glow" aria-hidden="true"></div>
+            <div class="preview-shell">
+              <div class="preview-top">
+                <span class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="room-sync" id="homeSyncText" role="status">Đang kết nối…</span>
+                <button class="icon-btn" id="homeSyncButton" type="button" aria-label="Đồng bộ lại" title="Đồng bộ lại">↻</button>
+              </div>
+              <div class="preview-grid">
+                <section class="preview-card preview-large room-utility" aria-label="Chi phí điện nước theo tháng"></section>
+                <section class="preview-card week-overview" aria-labelledby="weekTitle">
+                  <h2 id="weekTitle">Trực nhật tuần này</h2>
+                  <p class="week-total"><strong id="kpiTasks">—</strong><span>việc hoàn thành</span></p>
+                  <progress id="homeWeekProgress" value="0" max="1" aria-label="Tiến độ trực nhật"></progress>
+                  <p id="kpiTaskHint" class="week-hint">Chưa có lịch</p>
+                  <p id="homeDutyPeople" class="week-hint"></p>
+                </section>
+                <section class="preview-card">
+                  <h2 id="homeBalanceLabel">Điện nước</h2>
+                  <strong id="kpiUnpaid">—</strong>
+                  <p id="kpiUnpaidPeople" class="week-hint"></p>
+                </section>
+              </div>
+            </div>
+          </div>
         </header>
-
-        <div class="room-focus">
-          <section class="week-overview" aria-labelledby="weekTitle">
-            <div class="week-summary">
-              <p class="week-label" id="weekTitle">Trực nhật tuần này</p>
-              <p class="week-total"><strong id="kpiTasks">—</strong><span>việc hoàn thành</span></p>
-              <progress id="homeWeekProgress" value="0" max="1" aria-label="Tiến độ trực nhật"></progress>
-              <p id="kpiTaskHint" class="week-hint">Chưa có lịch</p>
-              <div class="room-shortcuts"><button class="btn primary" id="homeCleaningButton" data-go="cleaning" type="button">Xem lịch trực</button></div>
-            </div>
-            <div class="week-pet">
-              <img id="homePetArt" src="./icons/pets/cloud-egg.svg" width="108" height="108" alt="">
-              <span id="homePetStage"></span>
-            </div>
-          </section>
-          <section class="home-priority" aria-labelledby="personalReminderTitle">
-            <div class="room-section-head"><h2 id="personalReminderTitle">Việc của bạn</h2><button class="icon-btn" id="refreshReminderButton" type="button" aria-label="Làm mới việc của bạn" title="Làm mới">↻</button></div>
-            <div class="action-list" id="personalReminderList"></div>
-          </section>
-        </div>
 
         <section class="room-metrics" aria-label="Tổng quan phòng">
           <button class="room-metric" data-go="cleaning" type="button"><span>Thành viên</span><b id="kpiMembers">—</b><small id="kpiPresent"></small></button>
-          <button class="room-metric" data-go="billing" type="button"><span id="homeBalanceLabel">Điện nước</span><b id="kpiUnpaid">—</b><small id="kpiUnpaidPeople"></small></button>
-          <button class="room-metric" id="homePendingButton" type="button"><span>Chờ xác nhận</span><b id="kpiPending">—</b><small id="kpiPendingHint"></small></button>
+          <button class="room-metric admin-only" id="homePendingButton" type="button"><span>Chờ xác nhận</span><b id="kpiPending">—</b><small id="kpiPendingHint"></small></button>
         </section>
 
-        <section class="room-secondary">
-          <div class="room-secondary-main">
-            <section class="admin-only room-queue">
-              <div class="room-section-head"><h2>Cần xử lý</h2><button class="btn small" data-go="audit" type="button">Nhật ký</button></div>
-              <div class="action-list" id="managerActionList"></div>
-            </section>
-            <section class="room-utility preview-large" aria-label="Chi phí theo tháng"></section>
-          </div>
-          <section id="homePetGarden" class="home-pet-garden" aria-label="Pet của các thành viên P708"></section>
-        </section>
+        <div class="room-focus">
+          <section class="card spotlight-card home-priority" aria-labelledby="personalReminderTitle">
+            <div class="room-section-head"><h2 id="personalReminderTitle">Trực nhật của tôi</h2></div>
+            <p id="myDutyConnection" role="status" hidden></p>
+            <p id="myDutyWeek" class="week-hint"></p>
+            <ul id="myDutyTasks" class="my-duty-tasks" hidden></ul>
+            <p id="myDutyReminder" class="week-hint" hidden></p>
+            <div class="duty-links">
+              <a id="openMyCleaning" class="btn primary" href="#my-cleaning">Mở việc của tôi</a>
+              <a id="myDutyNext" class="btn soft" href="#my-cleaning" hidden></a>
+            </div>
+          </section>
+          <section class="card spotlight-card admin-only room-queue">
+            <div class="room-section-head"><h2>Cần xử lý</h2><button class="btn small" data-go="audit" type="button">Nhật ký</button></div>
+            <div class="action-list" id="managerActionList"></div>
+          </section>
+        </div>
 
         <details class="module-section room-details">
           <summary>Hoạt động và thành viên</summary>
@@ -99,6 +129,10 @@
             <section><h2>Thành viên</h2><div id="homePresence"></div></section>
             <section><h2>Hoạt động gần đây</h2><div id="homeActivity"></div></section>
           </div>
+        </details>
+        <details id="homePetDetails" class="module-section room-details">
+          <summary>Thú ảo của phòng</summary>
+          <section id="homePetGarden" class="home-pet-garden" aria-label="Pet của các thành viên P708"></section>
         </details>
       </div>
     </section>
@@ -117,13 +151,13 @@
               <div class="member-list" id="cleanMemberList"></div>
             </div>
           </aside>
-          <section class="card">
+          <section class="card cleaning-board">
             <div class="card-head"><div><h2>Phân công tuần</h2><p>Hạn chế lặp lại cùng một việc ở hai tuần liên tiếp.</p></div></div>
             <div class="card-body">
               <div class="schedule-controls"><div class="field"><label>Tuần bắt đầu</label><input id="cleanWeek" type="date"></div><button class="btn primary admin-only" id="createScheduleButton" type="button">✨ Tạo lịch công bằng</button></div>
               <div class="button-row admin-only"><button class="btn soft" id="manualScheduleButton" type="button">Chỉnh phân công</button><button class="btn danger" id="deleteScheduleButton" type="button">Xóa tuần</button></div>
               <label class="field cleaning-filter">Công việc
-                <select id="cleanFilter"><option value="all">Cả phòng</option><option value="mine">Việc của tôi</option><option value="pending">Chưa hoàn thành</option></select>
+                <select id="cleanFilter"><option value="all">Cả phòng</option><option value="mine">Trực nhật của tôi</option><option value="pending">Chưa hoàn thành</option></select>
               </label>
               <div id="cleanScheduleBox"></div>
               <details class="history-details"><summary>Yêu cầu đổi việc</summary><div id="taskSwapList" class="card-body"></div></details>
@@ -213,7 +247,7 @@
               <div id="stockList"></div>
               <h3>Cần mua</h3><p id="shoppingList"></p>
               <details class="history-details admin-only">
-                <summary>Thêm hoặc sửa vật dụng</summary>
+                <summary id="stockFormTitle">Thêm vật dụng</summary>
                 <form id="stockForm" class="card-body" autocomplete="off">
                   <input name="id" type="hidden">
                   <label class="field">Vật dụng<input name="name" maxlength="80" required></label>
@@ -221,7 +255,10 @@
                   <label class="field">Tồn kho<input name="quantity" type="number" min="0" step="1" required></label>
                   <label class="field">Ngưỡng cần mua<input name="threshold" type="number" min="0" step="1" required value="1"></label>
                   <label class="field">Tình trạng<input name="condition" maxlength="80"></label>
-                  <button class="btn primary" type="submit">Lưu vật dụng</button>
+                  <div class="stock-actions">
+                    <button class="btn primary" type="submit">Lưu vật dụng</button>
+                    <button class="btn" id="cancelStockEdit" type="button" hidden>Hủy sửa</button>
+                  </div>
                 </form>
               </details>
             </div>
@@ -397,7 +434,7 @@
       window.addEventListener("unhandledrejection",function(){if(!ready)mark(phase,"INFO","unhandled-rejection");});
     })();
   </script>
-  <script defer src="./src/boot/pwa-diagnostics.js?v=20261127-14"></script>
-  <script id="p708AppScript" type="module" src="./app.js?v=20261127-14"></script>
+  <script defer src="./src/boot/pwa-diagnostics.js?v=20261129-2"></script>
+  <script id="p708AppScript" type="module" src="./app.js?v=20261129-2"></script>
 </body>
 </html>

@@ -87,9 +87,8 @@
       }
 
       const next=[...state.schedules].sort((a,b)=>b.weekStart.localeCompare(a.weekStart))[0]||null;
-      ui.selectedScheduleId=next?.id||null;
       if($("#cleanWeek"))$("#cleanWeek").value=next?.weekStart||dateValue(nextMonday());
-      saveLocal();renderCleaning();
+      showPage(cleaningRoute(ui.cleaningView,next?.weekStart),{replace:true,scroll:false});
       toast(result?.reason==="already_deleted"?"Tuần này đã được xóa trước đó":"Đã xóa tuần khỏi máy chủ");
     }catch(error){
       console.error("P708 delete schedule",error);

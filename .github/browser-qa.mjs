@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import {randomUUID} from "node:crypto";
-import {chromium,firefox,webkit,expect} from "@playwright/test";
+import {chromium,firefox,webkit,devices,expect} from "@playwright/test";
 import {initializeTestEnvironment} from "@firebase/rules-unit-testing";
 import {doc,setDoc,updateDoc,getDocFromServer,Timestamp,FieldPath,increment} from "firebase/firestore";
 import {roomDateKey,parseDateKey,dateKey,addUtcDays,currentPeriodMonth,cycleBounds} from "../src/core/billing-cycle-period.js";
@@ -12,6 +12,7 @@ assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULA
 const env=await initializeTestEnvironment({projectId,firestore:{rules:await fs.readFile("firestore-secure.rules","utf8")}});
 const clock=parseDateKey(roomDateKey());
 const monday=dateKey(addUtcDays(clock,-((clock.getUTCDay()+6)%7)));
+const nextMonday=dateKey(addUtcDays(parseDateKey(monday),7));
 const billMonth="2026-08";
 const cycleMonth=currentPeriodMonth();
 const activeCycle=cycleBounds(cycleMonth);
@@ -106,11 +107,11 @@ async function exercise(engine,name,width){
   const browser=await engine.launch({channel});
   const activate=target=>name==="webkit"?target.press("Enter"):target.click();
   try{
-    const viewport={width,height:820};
+    const viewport={width,height:820},mobileOptions=name==="webkit"?devices["iPhone 13"]:{};
     const hasTouch=name==="webkit";
-    const managerContext=await browser.newContext({viewport,hasTouch,timezoneId:"America/Los_Angeles"});
+    const managerContext=await browser.newContext({...mobileOptions,viewport,hasTouch,timezoneId:"America/Los_Angeles"});
     const manager=await managerContext.newPage();
-    const resident=await browser.newPage({viewport,hasTouch,timezoneId:"Asia/Ho_Chi_Minh"});
+    const resident=await browser.newPage({...mobileOptions,viewport,hasTouch,timezoneId:"Asia/Ho_Chi_Minh"});
     const firestore="https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
     if(name==="chromium"){
       await manager.route(firestore,route=>route.fulfill({
@@ -147,8 +148,13 @@ async function exercise(engine,name,width){
     await expect(manager.locator("#homeDate")).toHaveText(await resident.locator("#homeDate").innerText());
     const overflow=await resident.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
     assert.equal(overflow,false,"dashboard fits the viewport");
+    await resident.emulateMedia({colorScheme:"dark"});
+    await expect(resident.locator("html")).toHaveAttribute("data-theme","dark");
+    await resident.emulateMedia({colorScheme:"light"});
+    await expect(resident.locator("html")).toHaveAttribute("data-theme","light");
     await resident.locator("#themeButton").click();
     await expect(resident.locator("html")).toHaveAttribute("data-theme","dark");
+    await expect(resident.locator("#appThemeColor")).toHaveAttribute("content","#141826");
     await resident.locator("#notificationButton").click();
     await expect(resident.locator("#noticeModal")).toBeVisible();
     await resident.locator('[data-close=noticeModal]').click();
@@ -162,7 +168,50 @@ async function exercise(engine,name,width){
     await manager.locator("#confirmScheduleButton").click();
     await expect(manager.locator("#manualScheduleButton")).toBeDisabled();
     await expect(resident.locator("#kpiTasks")).toHaveText("0/6");
-    await resident.locator(".room-shortcuts [data-go=cleaning]").click();
+    await env.withSecurityRulesDisabled(async context=>{
+      // Cover older schedules with missing UI defaults while a member changes presence.
+      await updateDoc(doc(context.firestore(),room),new FieldPath("payload","schedules",nextMonday),{
+        id:"qa-upcoming",weekStart:nextMonday,
+        assignments:[{taskId:"rac",task:"Chà tường",personId:"b",personName:"Bình",completed:false}]
+      },"revision",increment(1));
+    });
+    const openDuty=link=>hasTouch?link.tap():link.click();
+    const nextDuty=resident.locator("#myDutyNext");
+    await expect(nextDuty).toHaveAttribute("href",`#my-cleaning?week=${nextMonday}`);
+    if(name==="chromium"){
+      const android=await browser.newPage(devices["Pixel 7"]);
+      try{
+        const androidErrors=await login(android,member);
+        await android.locator("#openMyCleaning").tap();
+        await expect(android.locator("#cleanScheduleBox")).toContainText("Lavabo");
+        await android.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        await android.addInitScript(()=>{
+          const match=window.matchMedia.bind(window);
+          window.matchMedia=media=>{
+            const query=match(media);
+            if(media==="(display-mode: standalone)")Object.defineProperty(query,"matches",{value:true});
+            return query;
+          };
+        });
+        await android.reload();
+        assert.equal(await android.evaluate(()=>matchMedia("(display-mode: standalone)").matches),true);
+        await expect(android.locator("#cleanFilter")).toHaveValue("mine");
+        await expect(android.locator("#cleanScheduleBox")).toContainText("Lavabo");
+        assertBrowserErrors(name,androidErrors);
+        console.log("Android Chrome and standalone PWA emulation preserved personal duty across reload.");
+      }finally{await android.close();}
+    }
+    await openDuty(nextDuty);
+    await expect(resident.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id","qa-upcoming");
+    await resident.reload();
+    await expect(resident.locator("#themeButton")).toHaveAttribute("aria-pressed","true");
+    await expect(resident.locator("#cleanFilter")).toHaveValue("mine");
+    await expect(resident.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id","qa-upcoming");
+    await resident.goto(base+"/#home");
+    await openDuty(resident.locator("#openMyCleaning"));
+    await expect(resident).toHaveURL(/#my-cleaning$/);
+    await expect(resident.locator("#cleanFilter")).toHaveValue("mine");
+    await expect(resident.locator("#cleanScheduleBox")).not.toHaveAttribute("data-schedule-id","qa-upcoming");
     await expect(resident.locator("#createScheduleButton")).toBeHidden();
     const taskRow=resident.locator("#cleanScheduleBox tr").filter({hasText:"Lavabo"});
     await activate(taskRow.getByRole("button",{name:"Bắt đầu"}));
@@ -209,7 +258,10 @@ async function exercise(engine,name,width){
     }
     await resident.reload();
     await expect(resident.locator("#authGate")).toBeHidden();
+    await expect(resident.locator("#cleanFilter")).toHaveValue("mine");
     await expect(resident.locator("#cleanScheduleBox tr").filter({hasText:"Lavabo"})).toContainText("Đã xong");
+    const approved=await dataFromServer("taskSubmissions",`${monday}__lavabo__b`);
+    await expect(taskRow.locator("time")).toHaveAttribute("datetime",roomDateKey(approved.reviewedAt.toMillis()));
     await expect(resident.locator('#homePetGarden [data-garden-member="b"]')).toContainText("10 EXP");
     await expect(taskRow.getByRole("button",{name:"Yêu cầu làm lại"})).toHaveCount(0);
     manager.once("dialog",dialog=>dialog.accept());
@@ -237,6 +289,9 @@ async function exercise(engine,name,width){
     const manualRow=manager.locator('#cleanScheduleBox tr[data-task-key^="san:"]');
     await clickDuringSync(manualRow.getByRole("button",{name:"Đánh dấu xong"}),hasTouch);
     await expect(manualRow).toContainText("Đã xong");
+    const manualCompletion=(await roomPayloadFromServer()).schedules[monday].assignments.find(task=>task.taskId==="san").completedAt;
+    assert.ok(manualCompletion,"direct completion persists a date");
+    await expect(manualRow.locator("time")).toHaveAttribute("datetime",roomDateKey(Date.parse(manualCompletion)));
     manager.once("dialog",dialog=>dialog.accept());
     await clickDuringSync(manualRow.getByRole("button",{name:"Yêu cầu làm lại"}),hasTouch);
     await expect(manualRow).toContainText("Cần làm lại");
@@ -277,12 +332,14 @@ async function exercise(engine,name,width){
       if(presenceFirst){
         const presence=resident.locator('[data-presence="b"]');
         await expect(resident.locator('[data-presence="a"]')).toBeDisabled();
+        await assert.rejects(resident.evaluate(()=>realtimeEngine.saveOwnPresence({memberId:"a",present:false})),/chính mình/i);
         resident.once("dialog",dialog=>dialog.accept());
         await clickDuringSync(presence,false,false);
         await expect.poll(async()=>(await memberDataFromServer(member.uid))?.presence).toBe(false);
         assert.deepEqual((await memberDataFromServer(member.uid)).billingMonths,{});
         await expect(manager.locator('[data-presence="b"]')).toHaveClass(/off/);
         await expect(resident.locator("#toast")).toHaveText("Đã đánh dấu vắng");
+        assert.equal((await roomPayloadFromServer()).schedules[nextMonday].id,"qa-upcoming");
       }
 
       await resident.goto(base+"/#billing");
@@ -412,6 +469,18 @@ async function exercise(engine,name,width){
       assert.equal(Object.keys(resources.expenses).length,1);
       assert.equal(Object.values(Object.values(resources.expenses)[0].shares).reduce((a,b)=>a+b),10001);
     });
+    const stockBeforeEdit=Object.values((await roomPayloadFromServer()).resources.inventory)[0];
+    const originalExpenses=(await roomPayloadFromServer()).resources.expenses;
+    const stockRow=manager.locator("#stockList .stock-row").filter({hasText:"Nước giặt"});
+    await activate(stockRow.getByRole("button",{name:"Sửa"}));
+    await expect(manager.locator("#stockForm [name=quantity]")).toHaveValue("2");
+    await manager.locator("#stockForm [name=quantity]").fill("3");
+    await manager.locator("#stockForm [name=condition]").fill("Còn nguyên tem");
+    await activate(manager.locator("#stockForm button[type=submit]"));
+    await expect(stockRow).toContainText("Còn nguyên tem");
+    await expect(stockRow).toContainText("3 chai");
+    await expect.poll(async()=>(await roomPayloadFromServer()).resources.inventory[stockBeforeEdit.id].condition).toBe("Còn nguyên tem");
+    await assert.rejects(manager.evaluate(expected=>realtimeEngine.deleteStock({id:expected.id,expected}),stockBeforeEdit),/vừa thay đổi/i);
     if(name==="chromium"){
       await manager.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
       await manager.waitForFunction(()=>!!navigator.serviceWorker.controller);
@@ -449,11 +518,29 @@ async function exercise(engine,name,width){
       await expect(manager.getByRole("heading",{name:"Chưa có kết nối mạng"})).toBeVisible();
       await manager.context().setOffline(false);
       await manager.reload();
-      await expect(manager.locator("#stockList")).toContainText("2 chai");
+      await expect(manager.locator("#stockList")).toContainText("3 chai");
       if(process.argv.includes("--critical-stress")){
         await runCriticalCleaningStress({env,browser,manager,resident,member,monday,testAccount,login,room,viewport});
       }
     }
+    await resident.goto(base+"/#resources");
+    await expect(resident.locator("#stockList")).toContainText("Nước giặt");
+    await expect(resident.locator("#stockList [data-stock-edit], #stockList [data-stock-delete]")).toHaveCount(0);
+    await assert.rejects(resident.evaluate(expected=>realtimeEngine.deleteStock({id:expected.id,expected}),stockBeforeEdit),/trưởng phòng/i);
+    const deleteStock=stockRow.getByRole("button",{name:"Xóa"});
+    let confirmation="";
+    manager.once("dialog",dialog=>{confirmation=dialog.message();return dialog.dismiss();});
+    await activate(deleteStock);
+    assert.match(confirmation,/Nước giặt/);
+    await expect(stockRow).toBeVisible();
+    manager.once("dialog",dialog=>dialog.accept());
+    await activate(deleteStock);
+    await expect(stockRow).toHaveCount(0);
+    await expect(resident.locator("#stockList")).not.toContainText("Nước giặt");
+    await expect(resident.locator("#roomExpenses")).toContainText("Mua nước giặt");
+    const {inventory,expenses}=(await roomPayloadFromServer()).resources;
+    assert.equal(inventory[stockBeforeEdit.id],undefined);
+    assert.deepEqual(expenses,originalExpenses,"removing stock preserves the linked expense and shares");
     await resident.locator("#accountButton").click();
     await resident.locator("#signOutButton").click();
     await expect(resident.locator("#googleLoginButton")).toBeVisible();
@@ -478,7 +565,7 @@ try {
   const selected=process.argv.slice(2).filter(argument=>!argument.startsWith("--"));
   for(const name of selected.length?selected:Object.keys(browsers)){
     try{await exercise(browsers[name][0],name,browsers[name][1]);}
-    catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.message);}
+    catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.stack||error);}
   }
   if(failures.length)process.exitCode=1;
 } finally {await env.cleanup();}

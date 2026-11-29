@@ -34,7 +34,8 @@ async function startCloud(){
         accessRequests=[];accessAccounts=[];auditLogs=[];taskSubmissions=[];taskSwaps=[];
         ui.selectedScheduleId=null;ui.activeBillPersonId=null;
         $$(".modal.show").forEach(modal=>closeModal(modal.id));
-        for(const form of [$("#stockForm"),$("#expenseForm"),$("#roomEventForm"),$("#taskChecklistForm")]){
+        resetStockEditing();
+        for(const form of [$("#expenseForm"),$("#roomEventForm"),$("#taskChecklistForm")]){
           form.reset();delete form.dataset.expenseId;
         }
       }
@@ -76,15 +77,24 @@ async function startCloud(){
 }
 
 function bindStaticEvents(){
-  const themeButton=$("#themeButton"),updateTheme=dark=>{
+  const themeButton=$("#themeButton"),systemTheme=matchMedia("(prefers-color-scheme: dark)");
+  let selectedTheme=storageGet("P708_THEME");
+  const updateTheme=dark=>{
     document.documentElement.dataset.theme=dark?"dark":"light";
     themeButton?.setAttribute("aria-pressed",String(dark));
+    if(themeButton)themeButton.title=dark?"Bật chế độ ban ngày":"Bật chế độ ban đêm";
+    $("#appThemeColor").content=dark?"#141826":"#f9fbff";
   };
-  const storedTheme=storageGet("P708_THEME");
-  updateTheme(storedTheme?storedTheme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);
+  const followSystemTheme=()=>{
+    updateTheme(selectedTheme==="dark"||(selectedTheme!=="light"&&systemTheme.matches));
+  };
+  followSystemTheme();
+  if(systemTheme.addEventListener)systemTheme.addEventListener("change",followSystemTheme);
+  else systemTheme.addListener?.(followSystemTheme);
   themeButton?.addEventListener("click",()=>{
     const dark=document.documentElement.dataset.theme!=="dark";
-    updateTheme(dark);storageSet("P708_THEME",dark?"dark":"light");
+    selectedTheme=dark?"dark":"light";
+    updateTheme(dark);storageSet("P708_THEME",selectedTheme);
   });
   $$('[data-go]').forEach(btn=>btn.addEventListener("click",()=>showPage(btn.dataset.go)));
   $$('[data-close]').forEach(btn=>btn.addEventListener("click",()=>closeModal(btn.dataset.close)));
@@ -103,13 +113,10 @@ function bindStaticEvents(){
   });
   $("#accountButton")?.addEventListener("click",()=>{renderAccessModal();openModal("accessModal");});
   $("#homeSyncButton")?.addEventListener("click",forceSync);
-  $("#homeCleaningButton")?.addEventListener("click",()=>{const week=roomScheduleToday();if(week)selectSchedule(week.id);});
   $("#homePendingButton")?.addEventListener("click",()=>{
     if(isAdmin())$(".room-queue")?.scrollIntoView({block:"center"});
-    else{showPage("cleaning");$("#cleanFilter").value="mine";renderCleaning();}
   });
   $("#signOutButton")?.addEventListener("click",secureSignOut);
-  $("#refreshReminderButton")?.addEventListener("click",()=>{renderHome();renderOptionalNotifications();toast("Đã làm mới nhắc việc");});
   $("#cleaningRulesButton")?.addEventListener("click",()=>{renderCleaningRules();openModal("cleaningRulesModal");});
   $("#sendCleaningReminderButton")?.addEventListener("click",sendCleaningReminder);
 
@@ -118,7 +125,7 @@ function bindStaticEvents(){
   $("#allPresentButton")?.addEventListener("click",setAllPresent);
   $("#resetCleaningPointsButton")?.addEventListener("click",resetAllCleaningPoints);
   $("#createScheduleButton")?.addEventListener("click",createSchedule);
-  $("#cleanFilter")?.addEventListener("change",renderCleaning);
+  $("#cleanFilter")?.addEventListener("change",event=>showPage(cleaningRoute(event.currentTarget.value,ui.cleaningWeek),{scroll:false}));
   $("#cleanHistorySearch")?.addEventListener("input",renderCleaningHistory);
   $("#confirmScheduleButton")?.addEventListener("click",confirmSchedule);
   $("#sendSwapButton")?.addEventListener("click",sendTaskSwap);
