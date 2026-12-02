@@ -15,6 +15,7 @@ import {
   BILLING_CYCLE_END_DAY,
   MAX_CUSTOM_PERIOD_DAYS,
   assertBillingPeriodUpdate,
+  billingDateForDayNumber,
   cycleBounds,
   currentPeriodMonth,
   dateRangeKeys,
@@ -26,6 +27,9 @@ import {
   shiftMonth
 } from "../src/core/billing-cycle-period.js";
 
+assert.equal(billingDateForDayNumber("2026-12",28,periodDateKeys("2026-12")),"2026-12-28");
+assert.equal(billingDateForDayNumber("2027-01",31,periodDateKeys("2027-01")),"2026-12-31");
+assert.equal(billingDateForDayNumber("2027-01",1,periodDateKeys("2027-01")),"2027-01-01");
 assert.equal(BILLING_CYCLE_CUTOVER_MONTH,"2026-09");
 assert.equal(BILLING_CYCLE_START_DAY,29);
 assert.equal(BILLING_CYCLE_END_DAY,28);

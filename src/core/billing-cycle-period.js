@@ -91,6 +91,16 @@ export function periodDateKeys(month, customBounds = null) {
   return bounds ? dateRangeKeys(bounds.start, bounds.end) : [];
 }
 
+export function billingDateForDayNumber(month, day, dates) {
+  if (!Number.isInteger(day) || day < 1 || day > 31) return "";
+  const suffix = `-${pad(day)}`;
+  const matches = dates.filter(date => date.endsWith(suffix));
+  if (matches.length === 1) return matches[0];
+  // Preserve the older convention when an extended period repeats the same day number.
+  const legacyMonth = day >= 28 ? shiftMonth(month, -1) : month;
+  return matches.find(date => date.startsWith(`${legacyMonth}-`)) || "";
+}
+
 export function containsDate(month, value, customBounds = null) {
   const bounds = resolveCycleBounds(month, customBounds?.start, customBounds?.end), date = parseDateKey(value);
   if (!bounds || !date) return false;

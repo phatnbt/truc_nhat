@@ -94,6 +94,9 @@ jobs:
       - name: Install Firestore rules test tooling
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund firebase firebase-tools @firebase/rules-unit-testing @playwright/test
 
+      - name: Verify current attendance period provisioning
+        run: node .github/current-attendance-period.test.mjs
+
       - name: Firestore security integration tests
         run: npx firebase-tools emulators:exec --only firestore --project demo-p708-production-audit "node .github/rules.test.mjs"
 

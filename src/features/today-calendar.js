@@ -105,6 +105,9 @@ async function saveRoomCalendarEvent(event){
     });
 
     const today=P708BillingCycle.roomDateKey();
+    // The billing-cycle calendar already owns its styling and aria-current.
+    const current=calendar.querySelector(`[data-billing-date="${today}"]`);
+    if(current)return current;
     const cell=calendar.querySelector(`[data-date="${today}"],[data-day="${today}"]`)||
       (monthInput.value===today.slice(0,7)?calendar.querySelector(`[data-day="${Number(today.slice(8))}"]`):null);
     if(!cell)return null;

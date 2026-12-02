@@ -10,8 +10,8 @@ import {
   doc, collection, query, where, orderBy, limit, onSnapshot, runTransaction, serverTimestamp, FieldPath,
   setDoc, deleteDoc, deleteField, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
-import { assertBillingPeriodUpdate, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261129-3";
-import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261129-3";
+import { assertBillingPeriodUpdate, billingDateForDayNumber, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261202-1";
+import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261202-1";
 
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
@@ -59,6 +59,17 @@ function extractMemberData(shape,memberId,previous={}){
   }
   return {memberId,presence:shape?.presence?.[memberId]!==false,billingMonths};
 }
+function billingDayMap(bill,source){
+  const days={...source};
+  if(!["28-27","29-28"].includes(bill.cycleMode))return days;
+  const dates=periodDateKeys(bill.month,{start:bill.cycleStart,end:bill.cycleEnd});
+  for(const [key,value] of Object.entries(source||{})){
+    if(!/^\d{1,2}$/.test(key)||typeof value!=="boolean")continue;
+    const date=billingDateForDayNumber(bill.month,Number(key),dates);
+    if(date&&!Object.prototype.hasOwnProperty.call(days,date))days[date]=value;
+  }
+  return days;
+}
 function overlayMemberData(adminShape,memberDataByUid){
   const output=clone(adminShape)||{};
   output.members||={};output.presence||={};output.billingMonths||={};
@@ -71,7 +82,7 @@ function overlayMemberData(adminShape,memberDataByUid){
       if(bill?.closed&&bill.closedDaysVersion===1)continue;
       const entry=memberPersonEntry(output,memberId,month);
       if(!entry||entry[1].daysShared===true)continue;
-      output.billingMonths[month].people[entry[0]].days=clone(monthData?.days||{});
+      output.billingMonths[month].people[entry[0]].days={...billingDayMap(bill,entry[1].days),...billingDayMap(bill,monthData?.days)};
     }
   }
   return output;
@@ -498,6 +509,9 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
           }
         }
         const serverPayload=roomSnap.exists()?clone(roomSnap.data()?.payload)||{}:{},mergedShape=applyJsonOperations(serverPayload,roomOperations),mergedMembers=[];
+        const concurrentBill=roomOperations.some(({type,path:[key,month]})=>type==="set"&&key==="billingMonths"&&
+          (month?!previous.billingMonths?.[month]&&serverPayload.billingMonths?.[month]:!previous.billingMonths&&serverPayload.billingMonths));
+        if(concurrentBill)throw new Error("Kỳ điện nước vừa được tạo. Hãy đồng bộ rồi thử lại.");
         if(roomOperations.some(op=>op.path[0]==="resources")&&!jsonEqual(serverPayload.resources,previous.resources)){
           throw new Error("Sổ vật dụng và chi chung vừa thay đổi. Hãy thử lại sau khi đồng bộ.");
         }
@@ -611,13 +625,15 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
   const saveBillingDays=async({month,billId,personId,memberId,changes,audit})=>{
     if(!user||!hasAccess())throw new Error("Tài khoản chưa được cấp quyền.");
     if(!navigator.onLine)throw new Error("Đang ngoại tuyến. Hãy kết nối rồi thử lại.");
-    const actor=user.uid,admin=isAdmin();
+    const actor=user.uid,admin=isAdmin(),epoch=dataGeneration;
     if(!admin&&(!memberId||memberId!==access.memberId))throw new Error("Bạn chỉ được chỉnh ngày ở của mình.");
     const targets=admin?[...accessByUid.values()].filter(item=>item.active&&item.memberId===memberId&&memberId).map(item=>item.uid):[actor];
     const result=await runTransaction(db,async tx=>{
       const room=await tx.get(roomRef),payload=clone(room.data()?.payload);
-      const bill=payload?.billingMonths?.[month],personKey=`person:${personId}`,person=bill?.people?.[personKey];
-      if(!bill||bill.id!==billId||!person||person.id!==personId||(person.memberId||null)!==memberId)
+      const bill=payload?.billingMonths?.[month];
+      const matching=Object.entries(bill?.people||{}).filter(([,row])=>row?.id===personId);
+      const [personKey,person]=matching.length===1?matching[0]:[];
+      if(!bill||bill.id!==billId||!person||(person.memberId||null)!==memberId)
         throw new Error("Kỳ hoặc người trong hóa đơn vừa thay đổi. Hãy kiểm tra lại.");
       if(bill.closed)throw new Error("Kỳ điện nước đã chốt.");
       const keys=["28-27","29-28"].includes(bill.cycleMode)
@@ -627,11 +643,13 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       if(!entries.length||entries.some(([key,value])=>!keys.includes(key)||typeof value!=="boolean"))
         throw new Error("Ngày không còn nằm trong kỳ điện nước.");
       const documents=await Promise.all(targets.map(uid=>tx.get(doc(memberDataCollection,uid))));
-      if(user?.uid!==actor||!hasAccess()||isAdmin()!==admin||(!admin&&access.memberId!==memberId))
+      if(user?.uid!==actor||epoch!==dataGeneration||!hasAccess()||isAdmin()!==admin||(!admin&&access.memberId!==memberId))
         throw new Error("Phiên hoặc quyền truy cập vừa thay đổi.");
       const legacy=documents.map(snapshot=>snapshot.data()).filter(data=>data?.memberId===memberId&&data.billingMonths?.[month]?.days)
         .sort((left,right)=>(right.updatedAt?.toMillis?.()||0)-(left.updatedAt?.toMillis?.()||0))[0];
-      const baseline=person.daysShared?person.days:legacy?.billingMonths[month].days||person.days;
+      const baseline=person.daysShared?person.days:{
+        ...billingDayMap(bill,person.days),...billingDayMap(bill,legacy?.billingMonths[month].days)
+      };
       const days={...baseline,...changes};
       if(person.daysShared&&jsonEqual(person.days,days))return null;
       person.days=days;person.daysShared=true;
@@ -648,7 +666,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       await writeAudit(audit,tx);
       return {payload,revision:(Number(room.data()?.revision)||0)+1};
     });
-    if(user?.uid===actor&&hasAccess()&&result){
+    if(user?.uid===actor&&epoch===dataGeneration&&hasAccess()&&result){
       acceptRoomShape(result.payload,result.revision);
     }
     return true;

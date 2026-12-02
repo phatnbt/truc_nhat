@@ -29,7 +29,7 @@ function getDeviceId(){
 }
 const DEVICE_ID = getDeviceId();
 
-function todayMonth(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; }
+function todayMonth(){ return P708BillingCycle.currentPeriodMonth(); }
 function dateValue(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function validMonthKey(v){ return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(v||"")); }
 function validDateKey(v){ return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v||"")); }
@@ -42,7 +42,7 @@ function weekRange(v){ const s=parseDate(v); if(Number.isNaN(s.getTime()))return
 function timeMs(v){ const n=Date.parse(v||""); return Number.isFinite(n)?n:0; }
 function toast(message,duration=3000){ const el=$("#toast"); if(!el)return; el.textContent=message; el.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove("show"),duration); }
 function defaultState(){ return {members:[],presence:{},schedules:[],billing:{selectedMonth:todayMonth(),months:[]},settings:{weights:Object.fromEntries(TASKS.map(t=>[t.id,t.w])),cleaningPointAdjustments:{},cleaningPointsResetThrough:"",cleaningPointsResetAt:"",cleaningReminder:null},updatedAt:""}; }
-function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null,cleaningView:"all",cleaningWeek:null}; }
+function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null,billingPersonExplicit:false,cleaningView:"all",cleaningWeek:null}; }
 
 function normalizeState(input){
   const s={...defaultState(),...(input||{})};
@@ -147,7 +147,7 @@ function myMemberId(){ return authSession.access?.memberId||null; }
 function myMember(){ return state.members.find(m=>m.id===myMemberId())||null; }
 function requireAdmin(){ if(isAdmin())return true; toast("Chỉ trưởng phòng được thực hiện thao tác này"); return false; }
 function canEditMember(memberId){ return isAdmin() || (myMemberId()&&myMemberId()===memberId); }
-function canEditBillingPerson(person){ return !!person && (isAdmin() || (myMemberId()&&person.memberId===myMemberId())); }
+function canEditBillingPerson(person){ return !!person && authSession.status==="active" && (isAdmin() || !!myMemberId()&&person.memberId===myMemberId()); }
 function roomScheduleToday(today=P708BillingCycle.roomDateKey()){
   return state.schedules.find(schedule=>{
     const start=P708BillingCycle.parseDateKey(schedule.weekStart);
