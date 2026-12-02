@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import {randomUUID} from "node:crypto";
+import {createRequire} from "node:module";
 import {chromium,firefox,webkit,devices,expect} from "@playwright/test";
 import {initializeTestEnvironment} from "@firebase/rules-unit-testing";
 import {doc,setDoc,updateDoc,getDocFromServer,Timestamp,FieldPath,increment} from "firebase/firestore";
 import {roomDateKey,parseDateKey,dateKey,addUtcDays,currentPeriodMonth,cycleBounds} from "../src/core/billing-cycle-period.js";
 import {runCriticalCleaningStress} from "./critical-cleaning-stress.mjs";
+import {provisionCurrentAttendancePeriod} from "./current-attendance-period.mjs";
 
 const base="http://127.0.0.1:5178",projectId="demo-p708-production-audit",room="rooms/P708";
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST,"Run against local Auth and Firestore emulators.");
@@ -85,6 +87,17 @@ async function clickDuringSync(button,useTouch,changeOtherTask=true){
   else await button.click();
 }
 
+async function holdAttendanceWrite(page){
+  await page.evaluate(()=>{
+    const original=realtimeEngine.saveBillingDays;
+    realtimeEngine.saveBillingDays=async args=>{
+      await new Promise(resolve=>{window.releaseAttendanceWrite=resolve;});
+      realtimeEngine.saveBillingDays=original;
+      return original(args);
+    };
+  });
+}
+
 async function exercise(engine,name,width){
   await env.clearFirestore();
   const admin=await testAccount("admin",name),member=await testAccount("member",name);
@@ -127,7 +140,9 @@ async function exercise(engine,name,width){
       }));
     }
     if(hasTouch){
-      for(const page of [manager,resident])await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+      if(!process.argv.includes("--safari")){
+        for(const page of [manager,resident])await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+      }
       await resident.route(firestore,route=>route.fulfill({
         contentType:"text/javascript",
         body:`export * from "${firestore}?p708-original";
@@ -369,7 +384,18 @@ async function exercise(engine,name,width){
       console.log("Manager undo, resubmission, pending request dismissal and roster removal passed.");
     }
 
-    if(name!=="webkit"){
+    await resident.goto(base+"/#billing");
+    await resident.locator("#billMonth").fill(billMonth);
+    await resident.locator("#billMonth").dispatchEvent("change");
+    const otherPerson=resident.locator('#billPeopleList [data-person="a"]');
+    if(hasTouch)await otherPerson.tap();else await otherPerson.click();
+    await expect(resident.locator("#calendarPersonTitle")).toHaveText("Lịch ở của An");
+    await expect(resident.locator(`[data-billing-date="${billMonth}-02"]`)).toBeDisabled();
+    await activate(resident.locator('#billPeopleList [data-person="b"]'));
+    await expect(resident.locator("#calendarPersonTitle")).toHaveText("Lịch ở của Bình");
+    if(name==="firefox")await resident.goto(base+`/#cleaning?week=${monday}`);
+
+    {
       // Cover presence-first and billing-first independently on fresh member documents.
       assert.equal(await memberDataFromServer(member.uid),undefined);
       const presenceFirst=name==="firefox";
@@ -391,16 +417,55 @@ async function exercise(engine,name,width){
       await resident.locator("#billMonth").dispatchEvent("change");
       const memberSecondDay=resident.locator(`[data-billing-date="${billMonth}-02"]`);
       await expect(memberSecondDay).toBeEnabled();
-      await clickDuringSync(memberSecondDay,false,false);
+      if(name==="chromium"){
+        await assert.rejects(resident.evaluate(month=>realtimeEngine.saveBillingDays({
+          month,billId:"bill-1",personId:"a",memberId:"a",changes:{"2":true}
+        }),billMonth),/ngày ở của mình/i);
+      }
+      const initial=(await dataFromServer()).revision;
+      const previousDay=(await roomPayloadFromServer()).billingMonths[billMonth].people["person:b"].days["2"];
+      await holdAttendanceWrite(resident);
+      await clickDuringSync(memberSecondDay,hasTouch,false);
+      await expect(memberSecondDay).toHaveAttribute("aria-pressed","true");
+      await expect(memberSecondDay).toHaveAttribute("aria-busy","true");
+      assert.equal((await roomPayloadFromServer()).billingMonths[billMonth].people["person:b"].days["2"],previousDay);
+      await clickDuringSync(memberSecondDay,hasTouch,false);
+      await expect(memberSecondDay).toHaveAttribute("aria-pressed","true");
+      await resident.evaluate(()=>window.releaseAttendanceWrite());
       await expect.poll(async()=>(await memberDataFromServer(member.uid))?.billingMonths[billMonth]?.days["2"]).toBe(true);
       const personalData=await memberDataFromServer(member.uid);
       assert.equal(personalData.presence,!presenceFirst);
       assert.equal(personalData.billingMonths[billMonth].days["1"],true,"the pre-existing room day is preserved");
       await expect.poll(async()=>(await roomPayloadFromServer()).billingMonths[billMonth].people["person:b"].days["2"]).toBe(true);
+      assert.equal((await dataFromServer()).revision,initial+1,"rapid taps issue one attendance write");
       await expect(resident.locator("#toast")).toHaveText("ngày 2: Có ở");
-      await clickDuringSync(memberSecondDay,false,false);
+      await expect(resident.locator("#billingRosterPeople")).toHaveText("Bình");
+      await resident.reload();
+      await expect(resident.locator("#authGate")).toBeHidden();
+      await expect(resident.locator("#billMonth")).toHaveValue(billMonth);
+      await expect(memberSecondDay).toHaveAttribute("aria-pressed","true");
+      await clickDuringSync(memberSecondDay,hasTouch,false);
       await expect.poll(async()=>(await memberDataFromServer(member.uid))?.billingMonths[billMonth]?.days["2"]).toBe(false);
       if(name==="chromium"){
+        await resident.context().setOffline(true);
+        try{
+          await clickDuringSync(memberSecondDay,false,false);
+          await expect(resident.locator("#toast")).toContainText("ngoại tuyến");
+          await expect(memberSecondDay).toHaveAttribute("aria-pressed","false");
+          assert.equal((await roomPayloadFromServer()).billingMonths[billMonth].people["person:b"].days["2"],false);
+        }finally{await resident.context().setOffline(false);}
+        await holdAttendanceWrite(resident);
+        await clickDuringSync(memberSecondDay,false,false);
+        await expect(memberSecondDay).toHaveAttribute("aria-pressed","true");
+        const changePeriodLock=closed=>env.withSecurityRulesDisabled(async context=>{
+          await updateDoc(doc(context.firestore(),room),new FieldPath("payload","billingMonths",billMonth,"closed"),closed,"revision",increment(1));
+        });
+        await changePeriodLock(true);
+        try{
+          await resident.evaluate(()=>window.releaseAttendanceWrite());
+          await expect(resident.locator("#toast")).toContainText("Kỳ điện nước đã chốt");
+          await expect(memberSecondDay).toHaveAttribute("aria-pressed","false");
+        }finally{await changePeriodLock(false);}
         const secondDevice=await browser.newPage({viewport,timezoneId:"America/Los_Angeles"});
         try{
           await login(secondDevice,member);
@@ -413,6 +478,10 @@ async function exercise(engine,name,width){
           const mergedDays=await days();
           assert.equal(mergedDays["10"],true);
           assert.equal(mergedDays["11"],true);
+          await secondDevice.goto(base+"/#billing");
+          await secondDevice.locator("#billMonth").fill(billMonth);
+          await secondDevice.locator("#billMonth").dispatchEvent("change");
+          await expect(secondDevice.locator(`[data-billing-date="${billMonth}-10"]`)).toHaveAttribute("aria-pressed","true");
           await Promise.all([save(resident,{"10":false}),save(secondDevice,{"10":false})]);
           assert.equal((await days())["10"],false);
           assert.equal((await days())["11"],true);
@@ -607,6 +676,7 @@ async function exercise(engine,name,width){
     assertBrowserErrors(name,managerErrors);
     assertBrowserErrors(name,residentErrors);
     console.log(`P708 browser QA passed: ${channel||name} (${width}px)`);
+    return member;
   } catch(error) {
     for(const context of browser.contexts())for(const page of context.pages()){
       console.error(name,"toast:",await page.locator("#toast").textContent().catch(()=>null),
@@ -617,13 +687,82 @@ async function exercise(engine,name,width){
   } finally {await browser.close();}
 }
 
+async function exerciseSharedAttendance(engine,linked){
+  const before=await roomPayloadFromServer(),peer=await testAccount("stay-peer","chromium");
+  await env.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore(),memberId="stay-peer";
+    await setDoc(doc(db,room,"access",peer.uid),{active:true,role:"member",memberId,displayName:"Chi Nguyễn",email:peer.email});
+    await updateDoc(doc(db,room),new FieldPath("payload","members",memberId),{id:memberId,name:"Chi Nguyễn"},"revision",increment(1));
+  });
+  const require=createRequire(import.meta.url),firebaseAdmin=require("../functions/node_modules/firebase-admin");
+  const adminApp=firebaseAdmin.initializeApp({projectId},"stay-provision-qa");
+  const now=new Date("2099-12-28T17:00:00Z"),month="2100-01",date="2099-12-31";
+  const options={now,FieldPath:firebaseAdmin.firestore.FieldPath,FieldValue:firebaseAdmin.firestore.FieldValue};
+  try{
+    const db=adminApp.firestore();
+    assert.equal((await provisionCurrentAttendancePeriod(db,options)).status,"preview");
+    assert.equal((await roomPayloadFromServer()).billingMonths[month],undefined);
+    const provision=()=>provisionCurrentAttendancePeriod(db,{...options,apply:true});
+    const statuses=(await Promise.all([provision(),provision()])).map(result=>result.status).sort();
+    assert.deepEqual(statuses,["created","unchanged"]);
+    const after=await roomPayloadFromServer();
+    assert.deepEqual(after.billingMonths[billMonth],before.billingMonths[billMonth]);
+    assert.deepEqual(after.billingMonths[month].people["person:b"].days,{});
+  }finally{await adminApp.delete();}
+
+  const browser=await engine.launch({channel:process.env.P708_QA_CHROMIUM_CHANNEL});
+  try{
+    const p1=await browser.newPage({...devices["Pixel 7"],timezoneId:"Pacific/Honolulu"});
+    const p2=await browser.newPage({timezoneId:"Asia/Ho_Chi_Minh"});
+    await p1.addInitScript(()=>{
+      const match=window.matchMedia.bind(window);
+      window.matchMedia=media=>{
+        const result=match(media);
+        if(media==="(display-mode: standalone)")Object.defineProperty(result,"matches",{value:true});
+        return result;
+      };
+    });
+    const memberCount=Object.keys((await roomPayloadFromServer()).members).length;
+    await Promise.all([login(p1,linked,memberCount),login(p2,peer,memberCount)]);
+    const openPeriod=async page=>{
+      await page.goto(base+"/#billing");
+      await page.locator("#billMonth").fill(month);
+      await page.locator("#billMonth").dispatchEvent("change");
+    };
+    await Promise.all([openPeriod(p1),openPeriod(p2)]);
+    const day=page=>page.locator(`[data-billing-date="${date}"]`);
+    await Promise.all([day(p1).tap(),day(p2).click()]);
+    const both=async()=>Object.values((await roomPayloadFromServer()).billingMonths[month].people)
+      .filter(person=>person.days[date]===true).map(person=>person.memberId).sort();
+    await expect.poll(both).toEqual(["b","stay-peer"]);
+    for(const page of [p1,p2]){
+      await expect(page.locator("#billingRosterPeople")).toContainText("Bình");
+      await expect(page.locator("#billingRosterPeople")).toContainText("Chi Nguyễn");
+    }
+    await expect(p2.locator(`[data-billing-date="${month}-01"]`)).toHaveAttribute("aria-pressed","false");
+    await p1.locator("#accountButton").click();
+    await p1.locator("#signOutButton").click();
+    await expect(p1.locator("#googleLoginButton")).toBeVisible();
+    await expect(day(p1)).toBeDisabled();
+    await assert.rejects(p1.evaluate(()=>realtimeEngine.saveBillingDays({})),/chưa được cấp quyền/i);
+    await login(p1,linked,memberCount);
+    await openPeriod(p1);
+    await expect(day(p1)).toHaveAttribute("aria-pressed","true");
+    assert.deepEqual(await both(),["b","stay-peer"]);
+    console.log("Attendance PASS: concurrent member taps, shared roster, year boundary, sign-out and sign-in on Android PWA emulation.");
+  }finally{await browser.close();}
+}
+
 try {
   await fs.mkdir("test-results",{recursive:true});
   const browsers={chromium:[chromium,1280],firefox:[firefox,820],webkit:[webkit,390]};
   const failures=[];
   const selected=process.argv.slice(2).filter(argument=>!argument.startsWith("--"));
   for(const name of selected.length?selected:Object.keys(browsers)){
-    try{await exercise(browsers[name][0],name,browsers[name][1]);}
+    try{
+      const member=await exercise(browsers[name][0],name,browsers[name][1]);
+      if(name==="chromium")await exerciseSharedAttendance(browsers[name][0],member);
+    }
     catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.stack||error);}
   }
   if(failures.length)process.exitCode=1;

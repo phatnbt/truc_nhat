@@ -29,7 +29,7 @@ function getDeviceId(){
 }
 const DEVICE_ID = getDeviceId();
 
-function todayMonth(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; }
+function todayMonth(){ return P708BillingCycle.currentPeriodMonth(); }
 function dateValue(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function validMonthKey(v){ return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(v||"")); }
 function validDateKey(v){ return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v||"")); }
@@ -147,7 +147,7 @@ function myMemberId(){ return authSession.access?.memberId||null; }
 function myMember(){ return state.members.find(m=>m.id===myMemberId())||null; }
 function requireAdmin(){ if(isAdmin())return true; toast("Chỉ trưởng phòng được thực hiện thao tác này"); return false; }
 function canEditMember(memberId){ return isAdmin() || (myMemberId()&&myMemberId()===memberId); }
-function canEditBillingPerson(person){ return !!person && (isAdmin() || (myMemberId()&&person.memberId===myMemberId())); }
+function canEditBillingPerson(person){ return !!person && authSession.status==="active" && (isAdmin() || !!myMemberId()&&person.memberId===myMemberId()); }
 function roomScheduleToday(today=P708BillingCycle.roomDateKey()){
   return state.schedules.find(schedule=>{
     const start=P708BillingCycle.parseDateKey(schedule.weekStart);

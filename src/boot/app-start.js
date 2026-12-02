@@ -17,10 +17,15 @@ async function startCloud(){
   realtimeEngine=createP708SecureEngine({
     firebaseConfig:FIREBASE_CONFIG,roomCode:ROOM_CODE,deviceId:DEVICE_ID,
     onShape:(shape)=>{
-      state=fromSyncShape(shape);confirmedState=clone(state);
+      state=fromSyncShape(shape);
+      if(ui.selectedMonth===todayMonth()&&!currentBill()){
+        const effective=globalThis.P708BillingCycleUi?.currentMonthForRoom();
+        if(effective)ui.selectedMonth=state.billing.selectedMonth=effective;
+      }
+      confirmedState=clone(state);
       if(ui.selectedScheduleId&&!state.schedules.some(s=>s.id===ui.selectedScheduleId))ui.selectedScheduleId=null;
       const bill=currentBill();
-      if(ui.activeBillPersonId&&!bill?.people?.some(p=>p.id===ui.activeBillPersonId))ui.activeBillPersonId=bill?.people?.[0]?.id||null;
+      if(ui.activeBillPersonId&&!bill?.people?.some(p=>p.id===ui.activeBillPersonId))ui.activeBillPersonId=null;
       renderAll();
     },
     onStatus:status=>{syncStatus={mode:status.mode||"online",text:status.text||"Đã đồng bộ"};renderSync();},
@@ -30,6 +35,7 @@ async function startCloud(){
       sessionMarkup=nextSession;
       if(session.user?.uid!==authSession.user?.uid||session.access?.role!==authSession.access?.role||session.access?.memberId!==authSession.access?.memberId){
         state=defaultState();
+        if(validMonthKey(ui.selectedMonth))state.billing.selectedMonth=ui.selectedMonth;
         confirmedState=clone(state);
         accessRequests=[];accessAccounts=[];auditLogs=[];taskSubmissions=[];taskSwaps=[];
         ui.selectedScheduleId=null;ui.activeBillPersonId=null;

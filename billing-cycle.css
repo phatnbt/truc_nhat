@@ -70,6 +70,11 @@
 .period-copy small{display:block;margin-top:2px;color:var(--muted);font-size:.8125rem}
 
 #page-billing .calendar-wrap{padding:14px 16px 16px;touch-action:pan-y;overscroll-behavior-x:contain}
+#page-billing .day-cell[aria-busy="true"]{outline:1px dashed var(--blue);outline-offset:-3px}
+.billing-day-roster{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 12px;margin:0 16px 16px;padding:12px;border:1px solid var(--line);border-radius:12px;color:var(--text)}
+.billing-day-roster h3,.billing-day-roster p{grid-column:1/-1;margin:0;font-size:.875rem;overflow-wrap:anywhere}
+.billing-day-roster p,.billing-day-roster label{color:var(--muted);font-size:.875rem}
+.billing-day-roster input{min-width:0;min-height:44px;width:min(100%,180px);border:1px solid var(--line);padding:5px 8px}
 #page-billing :is(.weekday-grid,.day-grid){grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 #page-billing .weekday-grid span{padding-block:3px;font-size:.75rem;font-weight:700}
 #page-billing .day-cell{

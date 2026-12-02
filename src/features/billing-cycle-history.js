@@ -34,7 +34,7 @@
     return String(Number(String(dateKey||"").slice(-2))||0);
   }
   function cleanCycleDays(rawDays,bill){
-    const allowed=calendarDateKeys(bill),allowedSet=new Set(allowed),output={};
+    const allowed=calendarDateKeys(bill),output={};
     const raw=rawDays&&typeof rawDays==="object"&&!Array.isArray(rawDays)?rawDays:{};
     // Keep valid historical date keys even when the manager narrows a period.
     // They stay outside the calculation, but are recoverable if the range is expanded again.
@@ -42,10 +42,8 @@
     for(const date of allowed)if(!(date in output))output[date]=false;
     for(const [legacyKey,value] of Object.entries(raw)){
       if(value!==true||/^\d{4}-\d{2}-\d{2}$/.test(legacyKey))continue;
-      const day=Number(legacyKey);if(!Number.isInteger(day)||day<1||day>31)continue;
-      const targetMonth=day>=28?Period.shiftMonth(bill.month,-1):bill.month;
-      const candidate=`${targetMonth}-${String(day).padStart(2,"0")}`;
-      if(allowedSet.has(candidate)&&!Object.prototype.hasOwnProperty.call(raw,candidate))output[candidate]=true;
+      const candidate=Period.billingDateForDayNumber(bill.month,Number(legacyKey),allowed);
+      if(candidate&&!Object.prototype.hasOwnProperty.call(raw,candidate))output[candidate]=true;
     }
     return output;
   }
@@ -250,6 +248,11 @@
     selectPersonForPeriod(target);saveLocal();renderBilling();
   }
   function shiftBillingPeriod(offset){goToBillingPeriod(Period.shiftMonth(state.billing.selectedMonth,offset));}
+  function currentMonthForRoom(){
+    const today=Period.roomDateKey();
+    const existing=state.billing.months.find(bill=>isCycleBill(bill)&&calendarDateKeys(bill).includes(today));
+    return existing?.month||Period.currentPeriodMonth();
+  }
 
   setBillMonth=function(value){
     if(!validMonthKey(value))return toast("Kỳ không hợp lệ");
@@ -258,42 +261,46 @@
 
   function actualDateForInput(bill,value){
     if(/^\d{4}-\d{2}-\d{2}$/.test(String(value||"")))return String(value);
-    const day=Number(value);if(!Number.isInteger(day)||day<1||day>31)return "";
-    if(isCycleBill(bill)){
-      const month=day>=28?Period.shiftMonth(bill.month,-1):bill.month;
-      return `${month}-${String(day).padStart(2,"0")}`;
-    }
-    return `${bill.month}-${String(day).padStart(2,"0")}`;
+    return Period.billingDateForDayNumber(bill.month,Number(value),calendarDateKeys(bill));
   }
   function isDateInBill(bill,date){return calendarDateKeys(bill).includes(date);}
 
-  const pendingDays=new Set();
+  const pendingDays=new Map();
+  const pendingKey=(bill,person,key)=>JSON.stringify([authSession.user?.uid,bill.month,bill.id,person.id,key]);
   async function saveDaySelection(dates,value,action,message){
     const bill=currentBill(),person=activeBillPerson(bill);
     if(!person)return toast("Chọn người trước.");
     if(!canEditBillingPerson(person))return toast("Bạn chỉ được chỉnh ngày ở của mình.");
     if(bill.closed)return toast("Kỳ đã chốt sổ.");
     if(!realtimeEngine?.saveBillingDays)return toast("Chưa kết nối Firebase. Hãy thử lại.");
+    if(!navigator.onLine)return toast("Đang ngoại tuyến. Kết nối lại để lưu ngày ở.");
     const actor=authSession.user?.uid,keys=dates.map(date=>storageKeyForDate(bill,date));
-    const writes=keys.map(key=>JSON.stringify([actor,bill.month,person.id,key]));
+    const changes=Object.fromEntries(keys.map((key,index)=>[key,value(dates[index])]));
+    const writes=keys.map(key=>pendingKey(bill,person,key));
     if(writes.some(key=>pendingDays.has(key)))return toast("Ngày đã chọn đang được lưu. Hãy thử lại sau khi đồng bộ.");
-    writes.forEach(key=>pendingDays.add(key));
+    writes.forEach((key,index)=>pendingDays.set(key,changes[keys[index]]));
+    renderBilling();
     toast("Đang lưu ngày ở…");
     try{
       await realtimeEngine.saveBillingDays({month:bill.month,billId:bill.id,personId:person.id,memberId:person.memberId||null,
-        changes:Object.fromEntries(keys.map((key,index)=>[key,value(dates[index])])),
+        changes,
         audit:{action,summary:`${person.name}: ${message}`,targetMemberId:person.memberId||null}});
       if(authSession.user?.uid===actor)toast(message);
     }catch(error){
       if(authSession.user?.uid===actor)toast(error?.code==="permission-denied"?"Không thể lưu ngày ở. Kiểm tra quyền và kỳ rồi thử lại.":error?.message||"Không thể lưu ngày ở. Hãy thử lại.",5000);
     }
-    finally{writes.forEach(key=>pendingDays.delete(key));}
+    finally{
+      writes.forEach(key=>pendingDays.delete(key));
+      if(authSession.user?.uid===actor)renderBilling();
+    }
   }
 
   setBillDay=function(value){
     const bill=currentBill(),person=activeBillPerson(bill);if(!person)return toast("Chọn người trước.");
     const date=actualDateForInput(bill,value);if(!date||!isDateInBill(bill,date))return toast("Ngày nằm ngoài kỳ điện nước.");
-    const present=person.days?.[storageKeyForDate(bill,date)]!==true;
+    const current=storageKeyForDate(bill,date),pending=pendingDays.get(pendingKey(bill,person,current));
+    const present=(pending??person.days?.[current])!==true;
+    rosterDate=date;
     const label=isCycleBill(bill)?displayDate(date):`ngày ${Number(date.slice(-2))}`;
     return saveDaySelection([date],()=>present,"UPDATE_BILL_DAY",`${label}: ${present?"Có ở":"Vắng"}`);
   };
@@ -404,7 +411,7 @@
       head.insertAdjacentElement("afterend",nav);
       $("#billingPeriodPrev")?.addEventListener("click",()=>shiftBillingPeriod(-1));
       $("#billingPeriodNext")?.addEventListener("click",()=>shiftBillingPeriod(1));
-      $("#billingPeriodCurrent")?.addEventListener("click",()=>goToBillingPeriod(Period.currentPeriodMonth(new Date())));
+      $("#billingPeriodCurrent")?.addEventListener("click",()=>goToBillingPeriod(currentMonthForRoom()));
       $("#billingPeriodEdit")?.addEventListener("click",openBillingPeriodEditor);
     }
     const wrap=document.querySelector(".calendar-wrap");
@@ -412,6 +419,17 @@
       wrap.dataset.billingSwipeBound="1";let startX=0,startY=0;
       wrap.addEventListener("touchstart",event=>{const touch=event.changedTouches?.[0];if(!touch)return;startX=touch.clientX;startY=touch.clientY;},{passive:true});
       wrap.addEventListener("touchend",event=>{const touch=event.changedTouches?.[0];if(!touch)return;const dx=touch.clientX-startX,dy=touch.clientY-startY;if(Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*1.2)return;shiftBillingPeriod(dx<0?1:-1);},{passive:true});
+    }
+    const calendar=$("#billCalendar");
+    if(!calendar.dataset.stayBound){
+      calendar.dataset.stayBound="1";
+      calendar.addEventListener("click",event=>{
+        const button=event.target.closest("button[data-billing-date]");
+        if(button&&!button.disabled&&button.getAttribute("aria-busy")!=="true")setBillDay(button.dataset.billingDate);
+      });
+      $("#billingRosterDate").addEventListener("change",event=>{
+        if(isDateInBill(periodBillForDisplay(),event.target.value)){rosterDate=event.target.value;renderBilling();}
+      });
     }
   }
 
@@ -427,25 +445,37 @@
     const edit=$("#billingPeriodEdit");if(edit){edit.classList.toggle("role-hidden",!isAdmin());edit.disabled=!cycle;edit.title=bill.closed?"Kỳ đang khóa — bấm để xem hướng dẫn":"Chỉnh ngày bắt đầu và kết thúc kỳ";}
   }
 
-  let calendarMarkup="",calendarPersonId=null,billingPeopleMarkup="";
+  let calendarKey="",billingPeopleMarkup="",rosterDate="";
+  function renderDayRoster(bill,dates,today){
+    const section=$("#billingDayRoster");
+    section.hidden=!bill||!dates.length;
+    if(section.hidden)return;
+    if(!dates.includes(rosterDate))rosterDate=dates.includes(today)?today:dates[0];
+    const input=$("#billingRosterDate");
+    input.min=dates[0];input.max=dates[dates.length-1];input.value=rosterDate;
+    const key=storageKeyForDate(bill,rosterDate);
+    const names=bill.people.filter(person=>person.days?.[key]===true).map(person=>person.name);
+    const message=names.length?names.join(", "):"Chưa có ai đánh dấu ở lại.";
+    const people=$("#billingRosterPeople");
+    if(people.textContent!==message)people.textContent=message;
+  }
+
   renderBilling=function(){
     ensureBillingCycleUi();
     const realBill=currentBill(),bill=periodBillForDisplay(),calc=billCalc(bill);
-    let person=activeBillPerson(realBill);
-    if(!isAdmin()&&myMemberId()){
-      const own=calc.people.find(item=>item.memberId===myMemberId());
-      if(own&&(!person||!canEditBillingPerson(person))){ui.activeBillPersonId=own.id;person=own;}
-    }
+    const own=myMemberId()?calc.people.find(item=>item.memberId===myMemberId()):null;
+    const person=calc.people.find(item=>item.id===ui.activeBillPersonId)||(!isAdmin()&&own)||calc.people[0]||null;
+    ui.activeBillPersonId=person?.id||null;
     renderPeriodHeader(bill);
     $("#billMonth").value=bill.month;
     $("#billElectricity").value=bill.electricity||"";$("#billWater").value=bill.water||"";
     $("#billTotalDays").textContent=calc.totalDays;$("#billTotalMoney").textContent=money(bill.electricity+bill.water);
-    const own=myMemberId()?calc.people.find(item=>item.memberId===myMemberId()):null;
     const ownDue=own?Math.max(0,(calc.due[own.id]||0)-(Number(own.paidAmount)||0)):null;
     $("#billOverviewPeriod").textContent=isCycleBill(bill)?periodRangeText(bill):monthLabel(bill.month);
     $("#billOverviewDue").textContent=ownDue===null?"—":money(ownDue);
     $("#billOverviewStay").textContent=own?`${stayCount(own,bill)} ngày ở · ${bill.closed?"Đã chốt":"Tạm tính"}`:"";
-    $("#billClosedBadge").textContent=bill.closed?"🔒 Đã chốt":"Đang mở";$("#billClosedBadge").className=`badge ${bill.closed?"warning":"success"}`;
+    $("#billClosedBadge").textContent=!realBill?"Chưa mở":bill.closed?"🔒 Đã chốt":"Đang mở";
+    $("#billClosedBadge").className=realBill?`badge ${bill.closed?"warning":"success"}`:"badge";
 
     const peopleMarkup=calc.people.length?calc.people.map(item=>{
       const due=calc.due[item.id]||0;
@@ -460,25 +490,40 @@
 
     const editable=!!realBill&&canEditBillingPerson(person)&&!bill.closed;
     $("#calendarPersonTitle").textContent=person?`Lịch ở của ${person.name}`:"Chọn một người";
-    $("#calendarPersonHint").textContent=person?(editable?"Bấm ngày để đổi trạng thái. Vuốt ngang để đổi kỳ.":"Lịch chỉ xem. Vuốt ngang để đổi kỳ."):"Chọn người trong danh sách để xem lịch.";
+    $("#calendarPersonHint").textContent=!realBill?"Kỳ này chưa được mở. Vui lòng báo trưởng phòng."
+      :bill.closed?"Kỳ đã chốt. Bạn có thể xem lại ngày ở."
+      :editable?"Bấm ngày để đổi trạng thái. Vuốt ngang để đổi kỳ."
+      :!isAdmin()&&!myMemberId()?"Tài khoản chưa liên kết thành viên. Vui lòng báo trưởng phòng."
+      :!isAdmin()&&!own?"Bạn chưa có tên trong kỳ này. Vui lòng báo trưởng phòng."
+      :"Lịch chỉ xem. Vuốt ngang để đổi kỳ.";
     $("#billRangePanel").hidden=!editable;
 
-    const dates=calendarDateKeys(bill),firstDate=dates[0]||"",firstParts=firstDate.split("-").map(Number),first=firstDate?(new Date(firstParts[0],firstParts[1]-1,firstParts[2]).getDay()+6)%7:0,today=Period.roomDateKey();
-    let cells="";for(let index=0;index<first;index++)cells+='<span class="day-cell blank"></span>';
-    let previousMonth="";
-    for(const dateKey of dates){
-      const parts=dateKey.split("-").map(Number),monthToken=`${parts[0]}-${String(parts[1]).padStart(2,"0")}`,day=parts[2],storageKey=storageKeyForDate(bill,dateKey),stay=person?.days?.[storageKey]===true;
-      const showMonth=monthToken!==previousMonth;previousMonth=monthToken;
-      const currentDay=dateKey===today;
-      cells+=`<button class="day-cell ${stay?"stay":""} ${currentDay?"today":""}" data-billing-date="${dateKey}" type="button" ${person&&editable?"":"disabled"} ${currentDay?'aria-current="date"':""} aria-label="${displayDate(dateKey)}, ${stay?"có ở":"vắng"}" aria-pressed="${stay}">${showMonth?`<span class="day-month-tag">T${parts[1]}</span>`:""}<b>${day}</b><small>${stay?"✓ Có ở":"Vắng"}</small></button>`;
+    const dates=calendarDateKeys(bill),today=Period.roomDateKey(),calendar=$("#billCalendar"),nextCalendarKey=dates.join(",");
+    if(calendarKey!==nextCalendarKey){
+      calendarKey=nextCalendarKey;
+      const first=dates.length?(Period.parseDateKey(dates[0]).getUTCDay()+6)%7:0;
+      const blanks='<span class="day-cell blank"></span>'.repeat(first);
+      calendar.innerHTML=blanks+dates.map((date,index)=>{
+        const month=Number(date.slice(5,7)),showMonth=date.slice(0,7)!==dates[index-1]?.slice(0,7);
+        return `<button class="day-cell" data-billing-date="${date}" type="button">${showMonth?`<span class="day-month-tag">T${month}</span>`:""}<b>${Number(date.slice(-2))}</b><small></small></button>`;
+      }).join("");
     }
-    const personId=person?.id||null;
-    if(calendarMarkup!==cells||calendarPersonId!==personId){
-      calendarMarkup=cells;calendarPersonId=personId;
-      const calendar=$("#billCalendar");
-      calendar.innerHTML=cells;
-      calendar.querySelectorAll('[data-billing-date]').forEach(button=>button.addEventListener("click",()=>setBillDay(button.dataset.billingDate)));
+    for(const button of calendar.querySelectorAll("[data-billing-date]")){
+      const date=button.dataset.billingDate,key=storageKeyForDate(bill,date);
+      const pending=person?pendingDays.get(pendingKey(bill,person,key)):undefined;
+      const stay=(pending??person?.days?.[key])===true,pressed=String(stay);
+      button.disabled=!editable;
+      button.classList.toggle("stay",stay);
+      button.classList.toggle("today",date===today);
+      if(date===today)button.setAttribute("aria-current","date");else button.removeAttribute("aria-current");
+      button.setAttribute("aria-busy",String(pending!==undefined));
+      if(button.getAttribute("aria-pressed")!==pressed){
+        button.setAttribute("aria-pressed",pressed);
+        button.setAttribute("aria-label",`${displayDate(date)}, ${stay?"có ở":"vắng"}`);
+        button.querySelector("small").textContent=stay?"✓ Có ở":"Vắng";
+      }
     }
+    renderDayRoster(realBill,dates,today);
 
     if(person){
       const due=calc.due[person.id]||0,status=billPaymentState(person,due),suffix=status==="none"?" · Không phát sinh":status==="paid"?" · ✅ Đã đóng":" · 🔴 Chưa đóng";
@@ -508,5 +553,5 @@
     })].join("\n");
   };
 
-  globalThis.P708BillingCycleUi={goToBillingPeriod,shiftBillingPeriod,billingPeriodTitle,calendarDateKeys,updateBillingPeriodEditorNotice};
+  globalThis.P708BillingCycleUi={goToBillingPeriod,shiftBillingPeriod,currentMonthForRoom,billingPeriodTitle,calendarDateKeys,updateBillingPeriodEditorNotice};
 })();

@@ -1,0 +1,43 @@
+name: P708 Open Attendance Period
+
+on:
+  schedule:
+    - cron: "12 17 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Create the current period if missing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p708-production-attendance-period
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --prefix functions --ignore-scripts --no-audit --no-fund
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_P708_ROOM_MANAGER }}
+      - name: Ensure the room has a current attendance period
+        env:
+          P708_ATTENDANCE_PRODUCTION: "true"
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            node .github/current-attendance-period.mjs --apply
+          else
+            node .github/current-attendance-period.mjs
+          fi
