@@ -42,7 +42,7 @@ function weekRange(v){ const s=parseDate(v); if(Number.isNaN(s.getTime()))return
 function timeMs(v){ const n=Date.parse(v||""); return Number.isFinite(n)?n:0; }
 function toast(message,duration=3000){ const el=$("#toast"); if(!el)return; el.textContent=message; el.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove("show"),duration); }
 function defaultState(){ return {members:[],presence:{},schedules:[],billing:{selectedMonth:todayMonth(),months:[]},settings:{weights:Object.fromEntries(TASKS.map(t=>[t.id,t.w])),cleaningPointAdjustments:{},cleaningPointsResetThrough:"",cleaningPointsResetAt:"",cleaningReminder:null},updatedAt:""}; }
-function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null,cleaningView:"all",cleaningWeek:null}; }
+function defaultUi(){ return {selectedMonth:todayMonth(),selectedScheduleId:null,activeBillPersonId:null,billingPersonExplicit:false,cleaningView:"all",cleaningWeek:null}; }
 
 function normalizeState(input){
   const s={...defaultState(),...(input||{})};

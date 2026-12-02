@@ -25,7 +25,9 @@ async function startCloud(){
       confirmedState=clone(state);
       if(ui.selectedScheduleId&&!state.schedules.some(s=>s.id===ui.selectedScheduleId))ui.selectedScheduleId=null;
       const bill=currentBill();
-      if(ui.activeBillPersonId&&!bill?.people?.some(p=>p.id===ui.activeBillPersonId))ui.activeBillPersonId=null;
+      if(ui.activeBillPersonId&&!bill?.people?.some(p=>p.id===ui.activeBillPersonId)){
+        ui.activeBillPersonId=null;ui.billingPersonExplicit=false;
+      }
       renderAll();
     },
     onStatus:status=>{syncStatus={mode:status.mode||"online",text:status.text||"Đã đồng bộ"};renderSync();},
@@ -38,7 +40,7 @@ async function startCloud(){
         if(validMonthKey(ui.selectedMonth))state.billing.selectedMonth=ui.selectedMonth;
         confirmedState=clone(state);
         accessRequests=[];accessAccounts=[];auditLogs=[];taskSubmissions=[];taskSwaps=[];
-        ui.selectedScheduleId=null;ui.activeBillPersonId=null;
+        ui.selectedScheduleId=null;ui.activeBillPersonId=null;ui.billingPersonExplicit=false;
         $$(".modal.show").forEach(modal=>closeModal(modal.id));
         resetStockEditing();
         for(const form of [$("#expenseForm"),$("#roomEventForm"),$("#taskChecklistForm")]){

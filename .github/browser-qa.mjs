@@ -730,6 +730,8 @@ async function exerciseSharedAttendance(engine,linked){
       await page.locator("#billMonth").dispatchEvent("change");
     };
     await Promise.all([openPeriod(p1),openPeriod(p2)]);
+    await expect(p1.locator("#calendarPersonTitle")).toHaveText("Lịch ở của Bình");
+    await expect(p2.locator("#calendarPersonTitle")).toHaveText("Lịch ở của Chi Nguyễn");
     const day=page=>page.locator(`[data-billing-date="${date}"]`);
     await Promise.all([day(p1).tap(),day(p2).click()]);
     const both=async()=>Object.values((await roomPayloadFromServer()).billingMonths[month].people)

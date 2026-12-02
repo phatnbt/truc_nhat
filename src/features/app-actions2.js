@@ -86,7 +86,7 @@ function addBillingPerson(){
   const p={id:uid(),memberId:null,name,days:{},paid:false,paidAmount:0,updatedAt:nowIso()};b.people.push(p);b.updatedAt=nowIso();ui.activeBillPersonId=p.id;input.value="";closeModal("memberModal");
   persist("Đã thêm người/khách",{action:"ADD_BILL_PERSON",summary:`Thêm ${name} vào ${monthLabel(b.month)}`});
 }
-function selectBillPerson(personId){ui.activeBillPersonId=personId;saveLocal();renderBilling();}
+function selectBillPerson(personId){ui.activeBillPersonId=personId;ui.billingPersonExplicit=true;saveLocal();renderBilling();}
 function removeBillingPerson(){
   if(!requireAdmin())return;const b=currentBill(),p=activeBillPerson(b);if(!b||!p)return;if(b.closed)return toast("Tháng đã chốt sổ");
   if(!confirm(`Xóa ${p.name} khỏi bảng tháng này?`))return;

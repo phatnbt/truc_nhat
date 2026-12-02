@@ -231,6 +231,7 @@
     return {month,electricity:0,water:0,closed:false,people:[]};
   }
   function preservePersonTarget(){
+    if(!isAdmin()&&!ui.billingPersonExplicit)return {memberId:myMemberId(),name:""};
     const bill=currentBill(),person=activeBillPerson(bill);
     return {memberId:person?.memberId||(!isAdmin()?myMemberId():null),name:person?.name||""};
   }
@@ -464,7 +465,8 @@
     ensureBillingCycleUi();
     const realBill=currentBill(),bill=periodBillForDisplay(),calc=billCalc(bill);
     const own=myMemberId()?calc.people.find(item=>item.memberId===myMemberId()):null;
-    const person=calc.people.find(item=>item.id===ui.activeBillPersonId)||(!isAdmin()&&own)||calc.people[0]||null;
+    const selected=calc.people.find(item=>item.id===ui.activeBillPersonId);
+    const person=(isAdmin()||ui.billingPersonExplicit?selected:null)||own||selected||calc.people[0]||null;
     ui.activeBillPersonId=person?.id||null;
     renderPeriodHeader(bill);
     $("#billMonth").value=bill.month;

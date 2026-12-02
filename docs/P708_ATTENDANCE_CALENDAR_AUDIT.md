@@ -7,6 +7,7 @@
 - Giao diện cũ thay cả lưới khi trạng thái ngày thay đổi và chờ máy chủ trả về mới tô ngày. Giao diện mới giữ các nút khi các ngày của kỳ giống nhau, tô tạm ngày đang lưu, chặn nhấp lặp cùng ngày trong lúc chờ và lấy lại giá trị xác nhận khi giao dịch lỗi. Thông báo thành công xuất hiện sau xác nhận của Firestore. [Giao diện lịch](../src/features/billing-cycle-history.js)
 - Kỳ mặc định trước đây dựa vào tháng của thiết bị. Mặc định mới dùng giờ Việt Nam và biên kỳ 29–28. Khóa ISO được giữ cho kỳ mới. Khóa số cũ được tra trong biên kỳ thật để ngày 28 ở cuối kỳ và ngày 31 khi chuyển năm rơi đúng ngày. Dữ liệu cá nhân cũ được hợp nhất theo ngày để giữ các ngày đã lưu trong phòng. [Hàm ngày và kỳ](../src/core/billing-cycle-period.js) · [Giao dịch đồng bộ](../src/core/p708-secure-sync-engine.js)
 - Khi tải lại, quá trình khôi phục xác thực tạo trạng thái trống theo kỳ mặc định. Lần vẽ từ trạng thái trống ghi đè kỳ người dùng vừa chọn. Giữ lựa chọn kỳ trong lúc xóa dữ liệu của phiên cũ để lịch mở lại đúng kỳ. [Khôi phục phiên](../src/boot/app-start.js)
+- Nếu kỳ trước thiếu dòng của người dùng, lịch lấy người đầu tiên để hiển thị. Khi chuyển kỳ, lựa chọn xem tự động từng được mang sang và có thể làm cả lưới chỉ đọc. Thành viên hiện được ưu tiên dòng của mình khi chuyển kỳ, trừ khi đã chủ động chọn xem người khác. [Lựa chọn thành viên](../src/features/app-actions2.js)
 
 ## Quyền và chuẩn bị triển khai
 
