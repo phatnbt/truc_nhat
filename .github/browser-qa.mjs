@@ -158,6 +158,15 @@ async function exercise(engine,name,width){
     }
     const managerErrors=await login(manager,admin), residentErrors=await login(resident,member);
     await expect(resident.locator("#homeGreeting")).toHaveText("P708 · Bình");
+    if(hasTouch&&process.argv.includes("--safari")){
+      const help=resident.locator("#mobileInstallHelp"),guide=resident.locator("#installGuideModal");
+      await expect(help).toBeVisible();
+      await expect(guide).toBeHidden();
+      await help.tap();
+      await expect(guide).toBeVisible();
+      await resident.locator("#installGuideClose").tap();
+      await expect(guide).toBeHidden();
+    }
     assert.ok(await manager.evaluate(async()=>{
       const first=realtimeEngine.forceSync(),second=realtimeEngine.forceSync();
       return first===second&&await first;

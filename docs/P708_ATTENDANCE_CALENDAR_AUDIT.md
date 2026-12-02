@@ -8,6 +8,7 @@
 - Kỳ mặc định trước đây dựa vào tháng của thiết bị. Mặc định mới dùng giờ Việt Nam và biên kỳ 29–28. Khóa ISO được giữ cho kỳ mới. Khóa số cũ được tra trong biên kỳ thật để ngày 28 ở cuối kỳ và ngày 31 khi chuyển năm rơi đúng ngày. Dữ liệu cá nhân cũ được hợp nhất theo ngày để giữ các ngày đã lưu trong phòng. [Hàm ngày và kỳ](../src/core/billing-cycle-period.js) · [Giao dịch đồng bộ](../src/core/p708-secure-sync-engine.js)
 - Khi tải lại, quá trình khôi phục xác thực tạo trạng thái trống theo kỳ mặc định. Lần vẽ từ trạng thái trống ghi đè kỳ người dùng vừa chọn. Giữ lựa chọn kỳ trong lúc xóa dữ liệu của phiên cũ để lịch mở lại đúng kỳ. [Khôi phục phiên](../src/boot/app-start.js)
 - Nếu kỳ trước thiếu dòng của người dùng, lịch lấy người đầu tiên để hiển thị. Khi chuyển kỳ, lựa chọn xem tự động từng được mang sang và có thể làm cả lưới chỉ đọc. Thành viên hiện được ưu tiên dòng của mình khi chuyển kỳ, trừ khi đã chủ động chọn xem người khác. [Lựa chọn thành viên](../src/features/app-actions2.js)
+- Safari mô phỏng bị hộp cài PWA chặn thao tác vì hộp được tự mở qua bộ hẹn giờ. Hướng dẫn vẫn có thể mở từ thẻ trên trang chủ khi người dùng bấm. [Hướng dẫn cài PWA](../src/features/mobile-install-guide.js)
 
 ## Quyền và chuẩn bị triển khai
 

@@ -7,8 +7,6 @@
   const isStandalone=()=>window.matchMedia?.("(display-mode: standalone)")?.matches||navigator.standalone===true;
   const isSafari=isIOS&&/Safari/i.test(ua)&&!/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
   const isChromeAndroid=isAndroid&&/Chrome|CriOS/i.test(ua)&&!/EdgA|OPR/i.test(ua);
-  const seenKey=`P708_INSTALL_GUIDE_SEEN_${platform}_V1`;
-
   if(!isMobile)return;
 
   const style=document.createElement("style");
@@ -74,7 +72,7 @@
     body.innerHTML=isIOS?iosGuide():androidGuide();
     body.querySelector("#copyInstallLink")?.addEventListener("click",copyLink);
     body.querySelector("#nativeInstallButton")?.addEventListener("click",installAndroid);
-    body.querySelector("#finishInstallGuide")?.addEventListener("click",()=>{storageSet(seenKey,"1");closeModal();});
+    body.querySelector("#finishInstallGuide")?.addEventListener("click",closeModal);
     modal.classList.add("show");
   }
 
@@ -92,8 +90,6 @@
     card.querySelector("#mobileInstallHelp")?.addEventListener("click",openGuide);
     card.querySelector("#mobileInstallNow")?.addEventListener("click",installAndroid);
 
-    if(storageGet(seenKey)!=="1"&&document.querySelector("#page-home")?.classList.contains("active")&&storageSet(seenKey,"1"))
-      setTimeout(openGuide,650);
   }
 
   globalThis.P708RefreshInstallGuide=refreshCard;
