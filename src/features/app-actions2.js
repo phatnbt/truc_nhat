@@ -122,7 +122,14 @@ function presetStay(mode){
 let billDecision=null;
 
 function openBillDecision(action,bill,person,due=0){
-  billDecision={action,month:bill.month,personId:person?.id,uid:authSession.user?.uid,expectedPaid:Number(person?.paidAmount)||0,due};
+  let expectedBill;
+  if(action==="CLOSE_BILL"){
+    try{
+      if(!realtimeEngine)throw new Error("Chưa kết nối Firebase.");
+      expectedBill=realtimeEngine.billingCloseSnapshot(bill.month,bill.id);
+    }catch(error){return toast(error.message,5000);}
+  }
+  billDecision={action,month:bill.month,personId:person?.id,uid:authSession.user?.uid,expectedPaid:Number(person?.paidAmount)||0,due,expectedBill};
   $("#billingDecisionForm").reset();
   const payment=action==="RECORD_PAYMENT",amount=$("#billingDecisionAmount");
   $("#billingDecisionAmountField").hidden=!payment;
@@ -160,6 +167,20 @@ async function confirmBillingDecision(event){
   const button=form.querySelector("button[type=submit]");
   if(button.disabled)return;
   const {action,month,personId,expectedPaid,due}=draft;
+  if(action==="CLOSE_BILL"){
+    button.disabled=true;
+    try{
+      await realtimeEngine.closeBillingPeriod({month,expectedBill:draft.expectedBill,summary:`Đã chốt sổ ${monthLabel(month)}`});
+      toast("Đã chốt sổ");
+    }catch(error){
+      toast(error?.message||"Không thể chốt sổ",5000);
+      if(navigator.onLine)await realtimeEngine.forceSync().catch(()=>{});
+    }finally{
+      if(billDecision===draft){billDecision=null;closeModal("billingDecisionModal");}
+      button.disabled=false;
+    }
+    return;
+  }
   let message,summary,targetMemberId=null;
   const editedAt=nowIso();
   if(action==="RECORD_PAYMENT"){
@@ -172,10 +193,9 @@ async function confirmBillingDecision(event){
     message=`Đã ghi nhận ${money(amount)} của ${person.name}`;
     summary=`${person.name}: đã thu ${money(amount)} / ${money(due)}`;
   }else{
-    bill.closed=action==="CLOSE_BILL";
-    if(bill.closed)bill.closedAt=editedAt;
-    else delete bill.closedAt;
-    message=bill.closed?"Đã chốt sổ":"Đã mở khóa sổ";
+    bill.closed=false;
+    delete bill.closedAt;
+    message="Đã mở khóa sổ";
     summary=`${message} ${monthLabel(month)}`;
   }
   bill.updatedAt=editedAt;

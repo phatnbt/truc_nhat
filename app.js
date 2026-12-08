@@ -1,4 +1,4 @@
-const BOOT_VERSION = "20261202-1";
+const BOOT_VERSION = "20261208-1";
 globalThis.P708_RELEASE=BOOT_VERSION;
 globalThis.P708Debug?.("release",BOOT_VERSION);
 globalThis.P708Boot?.mark("SCRIPT_START");

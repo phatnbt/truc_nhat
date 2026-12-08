@@ -10,8 +10,8 @@ import {
   doc, collection, query, where, orderBy, limit, onSnapshot, runTransaction, serverTimestamp, FieldPath,
   setDoc, deleteDoc, deleteField, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
-import { assertBillingPeriodUpdate, billingDateForDayNumber, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261202-1";
-import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261202-1";
+import { assertBillingPeriodUpdate, billingDateForDayNumber, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261208-1";
+import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261208-1";
 
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
@@ -499,15 +499,6 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       const result=await runTransaction(db,async tx=>{
         const roomSnap=await tx.get(roomRef),memberSnaps=[];
         for(const change of memberChanges)memberSnaps.push(await tx.get(doc(memberDataCollection,change.mappedUid)));
-        const closeMonth=audit.action==="CLOSE_BILL"?audit.month:null;
-        const closeMemberDocs=new Map();
-        if(closeMonth){
-          for(const [uid,data] of memberDataByUid){
-            if(!memberPersonEntry(previous,data.memberId,closeMonth))continue;
-            const snap=await tx.get(doc(memberDataCollection,uid));
-            if(snap.exists())closeMemberDocs.set(uid,snap.data());
-          }
-        }
         const serverPayload=roomSnap.exists()?clone(roomSnap.data()?.payload)||{}:{},mergedShape=applyJsonOperations(serverPayload,roomOperations),mergedMembers=[];
         const concurrentBill=roomOperations.some(({type,path:[key,month]})=>type==="set"&&key==="billingMonths"&&
           (month?!previous.billingMonths?.[month]&&serverPayload.billingMonths?.[month]:!previous.billingMonths&&serverPayload.billingMonths));
@@ -521,15 +512,6 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
           if(!serverBill?.closed||!person||Number(person.paidAmount||0)!==audit.expectedPaid){
             throw new Error("Khoản thanh toán vừa thay đổi. Hãy kiểm tra số dư và thử lại.");
           }
-        }
-        if(closeMonth){
-          const activeBill=serverPayload.billingMonths?.[closeMonth];
-          const candidate=mergedShape.billingMonths?.[closeMonth];
-          if(!activeBill||activeBill.closed||!candidate)throw new Error("Kỳ điện nước vừa thay đổi.");
-          const materialized=overlayMemberData(serverPayload,closeMemberDocs).billingMonths[closeMonth];
-          if(!jsonEqual(materialized,previous.billingMonths?.[closeMonth]))throw new Error("Ngày ở hoặc hóa đơn vừa thay đổi. Hãy kiểm tra trước khi chốt lại.");
-          candidate.people=materialized.people;
-          candidate.closedDaysVersion=1;
         }
         if(audit.action==="OPEN_BILL"&&audit.month){
           const bill=serverPayload.billingMonths?.[audit.month];
@@ -670,6 +652,49 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
       acceptRoomShape(result.payload,result.revision);
     }
     return true;
+  };
+
+  const billingCloseSnapshot=(month,billId)=>{
+    if(!isAdmin())throw new Error("Chỉ trưởng phòng được chốt sổ.");
+    if(!navigator.onLine)throw new Error("Đang ngoại tuyến. Hãy kết nối rồi thử lại.");
+    if(!roomReady||!memberDataReady||activeWrites||pendingRoomWrite){
+      throw new Error("Dữ liệu đang đồng bộ. Hãy thử lại sau.");
+    }
+    const bill=optimisticShape.billingMonths?.[month];
+    if(!bill||bill.id!==billId||bill.closed)throw new Error("Kỳ điện nước vừa thay đổi. Hãy kiểm tra lại.");
+    return clone(bill);
+  };
+
+  const closeBillingPeriod=async({month,expectedBill,summary})=>{
+    if(!isAdmin())throw new Error("Chỉ trưởng phòng được chốt sổ.");
+    if(!navigator.onLine)throw new Error("Đang ngoại tuyến. Hãy kết nối rồi thử lại.");
+    const actor=user.uid,epoch=dataGeneration;
+    const result=await runTransaction(db,async tx=>{
+      const room=await tx.get(roomRef),payload=clone(room.data()?.payload),bill=payload?.billingMonths?.[month];
+      if(!bill||bill.id!==expectedBill?.id||bill.closed)throw new Error("Kỳ điện nước vừa thay đổi. Hãy kiểm tra lại.");
+      const legacyMembers=new Set(Object.values(bill.people||{})
+        .filter(person=>person.memberId&&person.daysShared!==true).map(person=>person.memberId));
+      const targets=new Set();
+      for(const source of [memberDataByUid,accessByUid]){
+        for(const [uid,data] of source)if(legacyMembers.has(data.memberId))targets.add(uid);
+      }
+      const snapshots=await Promise.all([...targets].sort().map(uid=>tx.get(doc(memberDataCollection,uid))));
+      const memberDocs=new Map(snapshots.filter(snap=>snap.exists()).map(snap=>[snap.id,snap.data()]));
+      const materialized=overlayMemberData(payload,memberDocs).billingMonths[month];
+      // Map field ordering can differ between a listener and a transaction read.
+      if(diffJson(expectedBill,materialized).length){
+        throw new Error("Ngày ở hoặc hóa đơn vừa thay đổi. Hãy kiểm tra trước khi chốt lại.");
+      }
+      if(user?.uid!==actor||epoch!==dataGeneration||!isAdmin())throw new Error("Phiên hoặc quyền truy cập đã thay đổi.");
+      const closedAt=new Date().toISOString();
+      const closedBill={...materialized,closed:true,closedAt,updatedAt:closedAt,closedDaysVersion:1};
+      tx.update(roomRef,new FieldPath("payload","billingMonths",month),closedBill,
+        "revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp());
+      await writeAudit({action:"CLOSE_BILL",summary},tx);
+      payload.billingMonths[month]=closedBill;
+      return {payload,revision:(Number(room.data()?.revision)||0)+1};
+    });
+    if(user?.uid===actor&&epoch===dataGeneration&&isAdmin())acceptRoomShape(result.payload,result.revision);
   };
 
   const submitTask=async({scheduleId,weekStart,taskId,taskName,memberId,status="submitted",checks=[]})=>{
@@ -980,9 +1005,9 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     started=false;
   };
   const writes={requestAccess,cancelAccessRequest,dismissAccessRequest,approveRequest,updateAccess,revokeAccess,recordShape,
-    saveOwnPresence,saveBillingDays,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,editScheduleAssignments,reconcileTaskSubmissions,
+    saveOwnPresence,saveBillingDays,closeBillingPeriod,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,editScheduleAssignments,reconcileTaskSubmissions,
     deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs,deleteStock};
   for(const key of Object.keys(writes))writes[key]=trackWrite(writes[key]);
-  return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,...writes,
+  return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,billingCloseSnapshot,...writes,
     hasPendingWork:()=>authRestoring||signingIn||activeWrites>0||pendingRoomWrite};
 }

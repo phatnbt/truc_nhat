@@ -98,6 +98,62 @@ async function holdAttendanceWrite(page){
   });
 }
 
+async function exerciseBillingClose(manager,activate,admin,member){
+  const sharedDays={[activeCycle.start]:true};
+  await env.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore();
+    await setDoc(doc(db,room,"memberData",admin.uid),{memberId:"a",presence:true,
+      billingMonths:{[cycleMonth]:{days:{"1":true}}}});
+    await setDoc(doc(db,room,"memberData",member.uid),{memberId:"b",presence:true,
+      billingMonths:{[cycleMonth]:{days:{[activeCycle.start]:false}}}});
+    await updateDoc(doc(db,room),new FieldPath("payload","billingMonths",cycleMonth),{
+      id:"bill-cycle",month:cycleMonth,cycleMode:"28-27",cycleRule:"29-28",
+      cycleStart:activeCycle.start,cycleEnd:activeCycle.end,electricity:5000,water:1000,closed:false,
+      people:{
+        "person:a":{id:"a",memberId:"a",name:"An",days:{}},
+        "person:b":{id:"b",memberId:"b",name:"Bình",days:sharedDays,daysShared:true}
+      }
+    },"revision",increment(1));
+  });
+  await manager.goto(base+"/#billing");
+  await manager.locator("#billMonth").fill(cycleMonth);
+  await manager.locator("#billMonth").dispatchEvent("change");
+  await expect(manager.locator("#billingTable")).toContainText("3.000");
+  const openConfirmation=async()=>{
+    await manager.locator("#billCloseButton").press("Enter");
+    await expect(manager.locator("#billingDecisionModal")).toBeVisible();
+  };
+  await openConfirmation();
+  await env.withSecurityRulesDisabled(async context=>{
+    await updateDoc(doc(context.firestore(),room),new FieldPath("payload","billingMonths",cycleMonth,"electricity"),7000,
+      "revision",increment(1));
+  });
+  await expect(manager.locator("#billingTable")).toContainText("4.000");
+  await activate(manager.locator("#billingDecisionSave"));
+  await expect(manager.locator("#toast")).toContainText("Ngày ở hoặc hóa đơn vừa thay đổi");
+  await expect(manager.locator("#billingDecisionModal")).toBeHidden();
+  assert.equal((await roomPayloadFromServer()).billingMonths[cycleMonth].closed,false);
+  const before=await roomPayloadFromServer();
+  const memberDocs=()=>Promise.all([memberDataFromServer(admin.uid),memberDataFromServer(member.uid)]);
+  const membersBefore=await memberDocs();
+  await manager.evaluate(()=>{window.p708ReorderBillRead=true;});
+  await openConfirmation();
+  await activate(manager.locator("#billingDecisionSave"));
+  await expect(manager.locator("#billingDecisionModal")).toBeHidden();
+  await manager.evaluate(()=>{window.p708ReorderBillRead=false;});
+  const {billingMonths,...unrelated}=await roomPayloadFromServer();
+  const {[cycleMonth]:closed,...otherMonths}=billingMonths;
+  assert.equal(closed.closed,true);
+  assert.equal(closed.closedDaysVersion,1);
+  assert.equal(closed.people["person:a"].days[`${cycleMonth}-01`],true);
+  assert.deepEqual(closed.people["person:b"].days,sharedDays);
+  const {billingMonths:{[cycleMonth]:priorBill,...priorMonths},...priorUnrelated}=before;
+  assert.equal(closed.electricity,priorBill.electricity);
+  assert.deepEqual(otherMonths,priorMonths,"closing a period must leave other bills intact");
+  assert.deepEqual(unrelated,priorUnrelated,"closing a period must leave room data intact");
+  assert.deepEqual(await memberDocs(),membersBefore,"closing a period must leave private member data intact");
+}
+
 async function exercise(engine,name,width){
   await env.clearFirestore();
   const admin=await testAccount("admin",name),member=await testAccount("member",name);
@@ -135,7 +191,25 @@ async function exercise(engine,name,width){
           import {runTransaction as transact} from "${firestore}?p708-original";
           export async function runTransaction(...args){
             if(window.p708HoldTransaction)await new Promise(resolve=>{window.p708ReleaseTransaction=resolve;});
-            return transact(...args);
+            if(!window.p708ReorderBillRead)return transact(...args);
+            const [db,update,options]=args;
+            return transact(db,tx=>{
+              const get=tx.get.bind(tx);
+              tx.get=async ref=>{
+                const snapshot=await get(ref);
+                if(ref.path!=="rooms/P708")return snapshot;
+                const data=snapshot.data.bind(snapshot);
+                snapshot.data=()=>{
+                  const value=data(),bills=value.payload.billingMonths;
+                  for(const month of Object.keys(bills)){
+                    bills[month]=Object.fromEntries(Object.entries(bills[month]).reverse());
+                  }
+                  return value;
+                };
+                return snapshot;
+              };
+              return update(tx);
+            },options);
           }`
       }));
     }
@@ -157,6 +231,13 @@ async function exercise(engine,name,width){
       }));
     }
     const managerErrors=await login(manager,admin), residentErrors=await login(resident,member);
+    if(process.argv.includes("--billing-only")){
+      await exerciseBillingClose(manager,activate,admin,member);
+      assertBrowserErrors(name,managerErrors);
+      assertBrowserErrors(name,residentErrors);
+      console.log(`Billing closing QA passed: ${name}`);
+      return member;
+    }
     await expect(resident.locator("#homeGreeting")).toHaveText("P708 · Bình");
     if(hasTouch&&process.argv.includes("--safari")){
       const help=resident.locator("#mobileInstallHelp"),guide=resident.locator("#installGuideModal");
@@ -678,6 +759,7 @@ async function exercise(engine,name,width){
     const {inventory,expenses}=(await roomPayloadFromServer()).resources;
     assert.equal(inventory[stockBeforeEdit.id],undefined);
     assert.deepEqual(expenses,originalExpenses,"removing stock preserves the linked expense and shares");
+    await exerciseBillingClose(manager,activate,admin,member);
     await resident.locator("#accountButton").click();
     await resident.locator("#signOutButton").click();
     await expect(resident.locator("#googleLoginButton")).toBeVisible();
@@ -772,7 +854,7 @@ try {
   for(const name of selected.length?selected:Object.keys(browsers)){
     try{
       const member=await exercise(browsers[name][0],name,browsers[name][1]);
-      if(name==="chromium")await exerciseSharedAttendance(browsers[name][0],member);
+      if(name==="chromium"&&!process.argv.includes("--billing-only"))await exerciseSharedAttendance(browsers[name][0],member);
     }
     catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.stack||error);}
   }
