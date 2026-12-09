@@ -24,17 +24,7 @@
   };
 
   async function syncFromServer(){
-    if(!realtimeEngine?.forceSync)return true;
-    return realtimeEngine.forceSync().catch(()=>false);
-  }
-
-  function scheduleForDelete(){
-    const week=$("#cleanWeek")?.value||"";
-    if(week){
-      const exact=state.schedules.find(schedule=>schedule.weekStart===week);
-      if(exact)return exact;
-    }
-    return currentSchedule();
+    return (await realtimeEngine?.forceSync().catch(()=>false))===true;
   }
 
   deleteSchedule=async function(){
@@ -42,6 +32,7 @@
     if(!navigator.onLine)return toast("Đang ngoại tuyến · không thể xóa tuần",5000);
 
     const button=$("#deleteScheduleButton"),oldText=button?.textContent||"Xóa tuần";
+    const weekStart=$("#cleanWeek")?.value||currentSchedule()?.weekStart;
     deletingWeek=true;
     if(button){button.disabled=true;button.textContent="Đang kiểm tra…";}
 
@@ -49,9 +40,9 @@
       const synced=await syncFromServer();
       if(!synced)return toast("Không lấy được dữ liệu mới nhất từ máy chủ",5000);
 
-      const schedule=scheduleForDelete();
+      const schedule=state.schedules.find(item=>item.weekStart===weekStart);
       if(!schedule)return toast("Không tìm thấy lịch tuần cần xóa",5000);
-      const weekStart=schedule.weekStart,scheduleId=schedule.id;
+      const scheduleId=schedule.id;
       if(!confirm(`Xóa lịch ${weekRange(weekStart)}?\n\nCác báo hoàn thành của tuần này cũng sẽ được dọn.`))return;
 
       if(button)button.textContent="Đang xóa…";
@@ -71,24 +62,8 @@
         console.warn("P708 cleanup week submissions",error);
       });
 
-      const tombstone={deletedAt:nowIso(),deletedBy:authSession.user?.uid||"",scheduleId};
-      state._sync=state._sync||{};
-      state._sync.deletedSchedules=state._sync.deletedSchedules||{};
-      state._sync.deletedSchedules[weekStart]=tombstone;
-      state.schedules=state.schedules.filter(item=>item.weekStart!==weekStart&&item.id!==scheduleId);
-      ui.selectedScheduleId=null;
-      saveLocal();renderCleaning();
-
-      await syncFromServer();
-      const stillThere=state.schedules.some(item=>item.weekStart===weekStart);
-      if(stillThere){
-        toast("Lịch tuần vẫn xuất hiện sau tombstone. Hệ thống đã chặn ghi tiếp để tránh sai dữ liệu.",6500);
-        return;
-      }
-
-      const next=[...state.schedules].sort((a,b)=>b.weekStart.localeCompare(a.weekStart))[0]||null;
-      if($("#cleanWeek"))$("#cleanWeek").value=next?.weekStart||dateValue(nextMonday());
-      showPage(cleaningRoute(ui.cleaningView,next?.weekStart),{replace:true,scroll:false});
+      if(!await syncFromServer())return toast("Đã xóa lịch. Hãy đồng bộ trước khi tạo lại.",5000);
+      showPage(cleaningRoute(ui.cleaningView,weekStart),{replace:true,scroll:false});
       toast(result?.reason==="already_deleted"?"Tuần này đã được xóa trước đó":"Đã xóa tuần khỏi máy chủ");
     }catch(error){
       console.error("P708 delete schedule",error);

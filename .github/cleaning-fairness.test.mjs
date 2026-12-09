@@ -5,7 +5,8 @@ import {
   historicalFairnessLoad,
   actualCleaningPoints,
   cleaningPointAdjustment,
-  proposeCleaningSchedule
+  proposeCleaningSchedule,
+  planCleaningAbsence
 } from "../src/core/cleaning-fairness.js";
 
 const weights={lavabo:4,san:5,lau:4,quet:3,tham:2,rac:4};
@@ -88,5 +89,20 @@ function week(weekStart,absentIds=[]){
   assert.equal(proposal.find(item=>item.taskId==="san").personId,"B");
   assert.equal(proposal.find(item=>item.taskId==="rac").cut,true);
   assert.equal(proposeCleaningSchedule({...options,presence:Object.fromEntries(members.map(m=>[m.id,false]))}).length,0);
+}
+{
+  const member=members[0],task={taskId:"san",personId:member.id,cut:false};
+  const schedule={weekStart:"2026-09-15",assignments:[task,{taskId:"rac",personId:null,cut:true}]};
+  const options={schedule,members:[member],tasks:[{id:"san",name:"Sàn",w:5},{id:"rac",name:"Tường",w:2}],
+    schedules:[],weights,protectedTasks:new Set()};
+  const [exempt]=planCleaningAbsence({...options,presence:{[member.id]:false}});
+  assert.equal(exempt.before,task);
+  assert.equal(exempt.after.cut,true);
+  assert.equal(exempt.after.autoAbsence,true);
+  Object.assign(task,exempt.after);
+  const [restored]=planCleaningAbsence({...options,presence:{[member.id]:true}});
+  assert.equal(restored.before,task);
+  assert.equal(restored.after.personId,member.id);
+  assert.equal(restored.after.cut,false);
 }
 console.log("Cleaning long-absence fairness and deterministic proposal tests passed.");

@@ -58,11 +58,25 @@ function removeMember(memberId){
   delete state.presence[memberId];
   persist("Đã xóa thành viên",{action:"REMOVE_MEMBER",summary:`Xóa thành viên ${member.name}`,targetMemberId:memberId});
 }
+let savingCleaningPresence=false;
+async function saveCleaningPresence(memberId,present){
+  if(savingCleaningPresence)return;
+  if(!realtimeEngine)return toast("Chưa kết nối Firebase.");
+  const schedule=currentSchedule();
+  savingCleaningPresence=true;
+  try{
+    const changed=await realtimeEngine.setCleaningPresence({memberId,present,weekStart:schedule?.weekStart,scheduleId:schedule?.id,tasks:TASKS});
+    const status=memberId?(present?"Đã đánh dấu có mặt":"Đã đánh dấu vắng"):"Đã đánh dấu tất cả có mặt";
+    toast(changed?`${status} · Đã tự điều chỉnh ${changed} việc trực`:status);
+  }catch(error){toast(error?.message||"Không thể lưu trạng thái có mặt.",5000);}
+  finally{savingCleaningPresence=false;}
+}
 function togglePresence(memberId){
   if(!canEditMember(memberId))return toast("Bạn chỉ được chỉnh trạng thái của chính mình");
   const member=state.members.find(m=>m.id===memberId),next=state.presence[memberId]===false;
   if(!member)return toast("Không tìm thấy thành viên");
   if(!next&&!confirm(`Đánh dấu ${isAdmin()?member.name:"bạn"} vắng?`))return;
+  if(isAdmin())return saveCleaningPresence(memberId,next);
   state.presence[memberId]=next;
   persist(next?"Đã đánh dấu có mặt":"Đã đánh dấu vắng",{
     action:"UPDATE_PRESENCE",summary:`${member.name}: ${next?"Có mặt":"Vắng"}`,targetMemberId:memberId
@@ -70,8 +84,7 @@ function togglePresence(memberId){
 }
 function setAllPresent(){
   if(!requireAdmin())return;
-  state.members.forEach(m=>state.presence[m.id]=true);
-  persist("Đã đánh dấu tất cả có mặt",{action:"SET_ALL_PRESENCE",summary:"Đánh dấu tất cả có mặt"});
+  return saveCleaningPresence(null,true);
 }
 async function sendCleaningReminder(){
   if(!requireAdmin())return;
@@ -119,8 +132,7 @@ function createSchedule(){
   });
   if(!assignments.length)return toast("Không có thành viên có mặt");
   const present=state.members.filter(m=>state.presence[m.id]!==false);
-  const absent=state.members.filter(m=>state.presence[m.id]===false);
-  schedulePreview={week,assignments,absent,tombstone:clone(state._sync?.deletedSchedules?.[week]||null),actor:authSession.user?.uid};
+  schedulePreview={week,assignments,tombstone:clone(state._sync?.deletedSchedules?.[week]||null),actor:authSession.user?.uid};
   $("#schedulePreviewTitle").textContent=weekRange(week);
   $("#schedulePreviewFields").innerHTML=assignments.map(a=>{
     const reason=a.reason.kind==="proposal"
@@ -135,15 +147,16 @@ function createSchedule(){
 async function confirmSchedule(){
   const preview=schedulePreview;
   if(!requireAdmin()||!preview||preview.actor!==authSession.user?.uid)return;
-  const {week,absent,tombstone}=preview;
+  const {week,tombstone}=preview;
   if(state.schedules.some(s=>s.weekStart===week))return toast("Tuần này vừa có lịch trên thiết bị khác.");
   const assignments=preview.assignments.map(a=>{
     const selected=$(`[data-preview-task="${a.taskId}"]`).value;
-    if((a.personId||"")===selected)return a;
+    if((a.personId||"")===selected)return a.cut?{...a,autoAbsence:true}:a;
     const member=state.members.find(m=>m.id===selected);
     return {...a,personId:selected||null,personName:member?.name||"Tạm cắt",cut:!selected,reason:{kind:selected?"fixed":"exempt"}};
   });
   if(assignments.some(a=>a.personId&&(!state.members.some(m=>m.id===a.personId)||state.presence[a.personId]===false)))return toast("Danh sách có mặt đã đổi. Hãy tạo đề xuất mới.");
+  const absent=state.members.filter(m=>state.presence[m.id]===false);
   const t=nowIso(),schedule={
     id:uid(),weekStart:week,createdAt:t,updatedAt:t,checklistVersion:1,assignments,
     absentNames:absent.map(m=>m.name),absentMemberIds:absent.map(m=>m.id),
