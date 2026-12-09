@@ -199,7 +199,7 @@ function bindStaticEvents(){
   $("#saveManualScheduleButton")?.addEventListener("click",saveManual);
   $("#copyScheduleButton")?.addEventListener("click",()=>copyText(scheduleText(),"Đã copy lịch"));
   $("#cleanWeek")?.addEventListener("change",()=>{
-    const s=state.schedules.find(x=>x.weekStart===$("#cleanWeek").value);ui.selectedScheduleId=s?.id||null;saveLocal();renderCleaning();
+    showPage(cleaningRoute(ui.cleaningView,$("#cleanWeek").value),{scroll:false});
   });
 
   $("#billMonth")?.addEventListener("change",e=>setBillMonth(e.target.value));

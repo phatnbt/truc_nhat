@@ -17,7 +17,7 @@ assert.match(fix,/for\(const weekStart of Object\.keys\(deleted\)\)delete clean\
 
 // Explicit recreation is the only path that clears the tombstone.
 const sync=fs.readFileSync("src/core/p708-secure-sync-engine.js","utf8");
-assert.match(sync,/jsonEqual\(serverTombstone,audit.tombstone\)/);
+assert.match(sync,/diffJson\(serverTombstone,audit.tombstone\).length/);
 assert.match(sync,/delete mergedShape\._sync\.deletedSchedules\[week\]/);
 
 // Pure behavioral model: stale schedule + tombstone => no visible schedule.

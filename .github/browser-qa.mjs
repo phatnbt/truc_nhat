@@ -154,6 +154,79 @@ async function exerciseBillingClose(manager,activate,admin,member){
   assert.deepEqual(await memberDocs(),membersBefore,"closing a period must leave private member data intact");
 }
 
+async function exerciseCleaningRecreation(manager,resident,activate,member,week=monday){
+  const route=`${base}/#cleaning?week=${week}`;
+  const current=async()=>(await roomPayloadFromServer()).schedules[week];
+  await manager.goto(route);
+  await activate(manager.locator("#allPresentButton"));
+  await expect(manager.locator("#toast")).toContainText("Đã đánh dấu tất cả có mặt");
+  const create=async()=>{
+    await activate(manager.locator("#createScheduleButton"));
+    await expect(manager.locator("#schedulePreviewModal")).toBeVisible();
+    for(const task of ["lavabo","lau","san"]){
+      await manager.locator(`[data-preview-task="${task}"]`).selectOption("b");
+    }
+    await manager.locator('[data-preview-task="rac"]').selectOption("");
+    await activate(manager.locator("#confirmScheduleButton"));
+  };
+  await create();
+  await expect(manager.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id",/.+/);
+  const originalId=await manager.locator("#cleanScheduleBox").getAttribute("data-schedule-id");
+  await expect.poll(async()=>(await current())?.id).toBe(originalId);
+  manager.once("dialog",dialog=>dialog.accept());
+  await activate(manager.locator("#deleteScheduleButton"));
+  await expect(manager.locator("#toast")).toContainText("Đã xóa tuần khỏi máy chủ");
+  const deleted=await dataFromServer();
+  assert.equal(deleted.payload.schedules[week],undefined);
+  assert.equal(deleted.payload._sync.deletedSchedules[week].scheduleId,originalId);
+  await expect(manager.locator("#cleanWeek")).toHaveValue(week);
+  await manager.evaluate(()=>{window.p708ReorderScheduleRead=true;});
+  await create();
+  await expect(manager.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id",/.+/);
+  await expect.poll(async()=>(await current())?.id).toBeTruthy();
+  await manager.evaluate(()=>{window.p708ReorderScheduleRead=false;});
+  const recreated=await dataFromServer();
+  const scheduleId=recreated.payload.schedules[week].id;
+  assert.notEqual(scheduleId,originalId);
+  assert.equal(recreated.payload._sync.deletedSchedules[week],undefined);
+  assert.equal(recreated.deletedSchedules[week],undefined);
+  await resident.goto(route);
+  await expect(resident.locator("#cleanScheduleBox")).toHaveAttribute("data-schedule-id",scheduleId);
+  await resident.evaluate(({week,scheduleId})=>realtimeEngine.submitTask({
+    weekStart:week,scheduleId,taskId:"lavabo",taskName:"Lavabo",memberId:"b",checks:["task","finish"]
+  }),{week,scheduleId});
+  await manager.evaluate(({week,scheduleId})=>realtimeEngine.completeTask({
+    weekStart:week,scheduleId,taskId:"lau",memberId:"b"
+  }),{week,scheduleId});
+  const memberBefore=await memberDataFromServer(member.uid);
+  manager.once("dialog",dialog=>dialog.accept());
+  await activate(manager.locator('[data-presence="b"]'));
+  await expect(manager.locator("#toast")).toContainText("Đã tự điều chỉnh");
+  const updated=await current();
+  assert.equal(updated.id,scheduleId);
+  assert.deepEqual(updated.absentMemberIds,["b"]);
+  const tasks=Object.fromEntries(updated.assignments.map(task=>[task.taskId,task]));
+  assert.ok(tasks.san.personId&&tasks.san.personId!=="b"&&!tasks.san.cut);
+  assert.equal(tasks.lau.personId,"b");
+  assert.equal(tasks.lau.completed,true);
+  assert.equal(tasks.lavabo.personId,"b");
+  assert.equal((await dataFromServer("taskSubmissions",`${week}__lavabo__b`)).status,"submitted");
+  assert.equal(tasks.rac.cut,true);
+  await expect(resident.locator('[data-presence="b"]')).toHaveClass(/off/);
+  if(memberBefore){
+    const after=await memberDataFromServer(member.uid);
+    assert.equal(after.presence,false);
+    assert.deepEqual(after.billingMonths,memberBefore.billingMonths);
+  }
+  await activate(manager.locator("#manualScheduleButton"));
+  await manager.locator('[data-manual-task="san"]').selectOption("");
+  await activate(manager.locator("#saveManualScheduleButton"));
+  await expect.poll(async()=>(await current()).assignments.find(task=>task.taskId==="san").cut).toBe(true);
+  await activate(manager.locator("#allPresentButton"));
+  await expect(manager.locator("#toast")).toContainText("Đã đánh dấu tất cả có mặt");
+  assert.equal((await current()).assignments.find(task=>task.taskId==="san").cut,true);
+}
+
 async function exercise(engine,name,width){
   await env.clearFirestore();
   const admin=await testAccount("admin",name),member=await testAccount("member",name);
@@ -191,7 +264,7 @@ async function exercise(engine,name,width){
           import {runTransaction as transact} from "${firestore}?p708-original";
           export async function runTransaction(...args){
             if(window.p708HoldTransaction)await new Promise(resolve=>{window.p708ReleaseTransaction=resolve;});
-            if(!window.p708ReorderBillRead)return transact(...args);
+            if(!window.p708ReorderBillRead&&!window.p708ReorderScheduleRead)return transact(...args);
             const [db,update,options]=args;
             return transact(db,tx=>{
               const get=tx.get.bind(tx);
@@ -200,9 +273,10 @@ async function exercise(engine,name,width){
                 if(ref.path!=="rooms/P708")return snapshot;
                 const data=snapshot.data.bind(snapshot);
                 snapshot.data=()=>{
-                  const value=data(),bills=value.payload.billingMonths;
-                  for(const month of Object.keys(bills)){
-                    bills[month]=Object.fromEntries(Object.entries(bills[month]).reverse());
+                  const value=data();
+                  const map=window.p708ReorderBillRead?value.payload.billingMonths:value.payload._sync?.deletedSchedules;
+                  for(const key of Object.keys(map||{})){
+                    map[key]=Object.fromEntries(Object.entries(map[key]).reverse());
                   }
                   return value;
                 };
@@ -231,6 +305,13 @@ async function exercise(engine,name,width){
       }));
     }
     const managerErrors=await login(manager,admin), residentErrors=await login(resident,member);
+    if(process.argv.includes("--schedule-only")){
+      await exerciseCleaningRecreation(manager,resident,activate,member);
+      assertBrowserErrors(name,managerErrors);
+      assertBrowserErrors(name,residentErrors);
+      console.log(`Cleaning scheduling QA passed: ${name}`);
+      return member;
+    }
     if(process.argv.includes("--billing-only")){
       await exerciseBillingClose(manager,activate,admin,member);
       assertBrowserErrors(name,managerErrors);
@@ -760,6 +841,7 @@ async function exercise(engine,name,width){
     assert.equal(inventory[stockBeforeEdit.id],undefined);
     assert.deepEqual(expenses,originalExpenses,"removing stock preserves the linked expense and shares");
     await exerciseBillingClose(manager,activate,admin,member);
+    await exerciseCleaningRecreation(manager,resident,activate,member,dateKey(addUtcDays(parseDateKey(monday),28)));
     await resident.locator("#accountButton").click();
     await resident.locator("#signOutButton").click();
     await expect(resident.locator("#googleLoginButton")).toBeVisible();
@@ -854,7 +936,7 @@ try {
   for(const name of selected.length?selected:Object.keys(browsers)){
     try{
       const member=await exercise(browsers[name][0],name,browsers[name][1]);
-      if(name==="chromium"&&!process.argv.includes("--billing-only"))await exerciseSharedAttendance(browsers[name][0],member);
+      if(name==="chromium"&&!process.argv.some(arg=>["--billing-only","--schedule-only"].includes(arg)))await exerciseSharedAttendance(browsers[name][0],member);
     }
     catch(error){failures.push(error);console.error(`P708 browser QA failed: ${name}`,error.stack||error);}
   }

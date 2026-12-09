@@ -112,7 +112,7 @@ function showPage(route,options={}){
     $("#cleanFilter").value=view;
     hashPage=cleaningRoute(view,ui.cleaningWeek);
     const schedule=currentSchedule();
-    if(schedule)$("#cleanWeek").value=schedule.weekStart;
+    if(ui.cleaningWeek||schedule)$("#cleanWeek").value=ui.cleaningWeek||schedule.weekStart;
   }
   document.body.dataset.page=page;
   $$(".page").forEach(p=>p.classList.toggle("active",p.dataset.page===page));

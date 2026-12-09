@@ -145,3 +145,21 @@ export function proposeCleaningSchedule({members,presence,tasks,schedules,week,w
     return assignment(task,member,{kind:"proposal",load,repeat,lastSame,lastAny});
   });
 }
+
+export function planCleaningAbsence({schedule,members,presence,tasks,schedules,weights,adjustments,resetThrough,protectedTasks}){
+  const assignments=schedule.assignments;
+  const movable=assignments.filter(task=>!task.completed&&!protectedTasks.has(task.taskId)&&
+    (task.cut?task.autoAbsence:task.personId&&presence[task.personId]===false));
+  if(!movable.length)return [];
+  const fixed=Object.fromEntries(assignments.filter(task=>!movable.includes(task)).map(task=>[task.taskId,task.cut?null:task.personId]));
+  const proposal=proposeCleaningSchedule({members,presence,tasks,schedules,week:schedule.weekStart,weights,adjustments,resetThrough,fixed});
+  return movable.flatMap(before=>{
+    const replacement=proposal.find(task=>task.taskId===before.taskId);
+    const personId=replacement?.personId||null;
+    if(personId===(before.cut?null:before.personId))return [];
+    return [{before,after:{
+      personId,personName:replacement?.personName||"Tạm cắt",cut:!personId,completed:false,reassigned:true,
+      reason:replacement?.reason||{kind:"exempt"},autoAbsence:!personId
+    }}];
+  });
+}

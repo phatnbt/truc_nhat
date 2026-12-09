@@ -10,8 +10,9 @@ import {
   doc, collection, query, where, orderBy, limit, onSnapshot, runTransaction, serverTimestamp, FieldPath,
   setDoc, deleteDoc, deleteField, getDoc, getDocFromServer, getDocs, writeBatch, Timestamp, increment
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
-import { assertBillingPeriodUpdate, billingDateForDayNumber, periodDateKeys, daysInMonthKey } from "./billing-cycle-period.js?v=20261208-1";
-import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261208-1";
+import { assertBillingPeriodUpdate, billingDateForDayNumber, periodDateKeys, daysInMonthKey, parseDateKey, roomDateKey, addUtcDays, dateKey } from "./billing-cycle-period.js?v=20261209-1";
+import {authEnvironment,signInMethod,sessionStorageAvailable} from "./mobile-auth-policy.js?v=20261209-1";
+import {planCleaningAbsence} from "./cleaning-fairness.js?v=20261209-1";
 
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
@@ -525,7 +526,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
           const week=audit.week;
           const serverTombstone=deletedSchedules[week]||null;
           if((serverPayload.schedules?.[week]&&!serverTombstone)
-            || !jsonEqual(serverTombstone,audit.tombstone)||!desired.schedules?.[week]){
+            || diffJson(serverTombstone,audit.tombstone).length||!desired.schedules?.[week]){
             throw new Error("Lịch tuần đã thay đổi trên thiết bị khác.");
           }
           mergedShape.schedules={...serverPayload.schedules,[week]:desired.schedules[week]};
@@ -602,6 +603,93 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     const desired=clone(optimisticShape)||{};
     desired.presence={...desired.presence,[memberId]:present};
     return recordShape(desired,{...audit,action:"UPDATE_PRESENCE",targetMemberId:memberId});
+  };
+
+  const setCleaningPresence=async({memberId,present,weekStart,scheduleId,tasks})=>{
+    if(!isAdmin()||!navigator.onLine)throw new Error("Cần tài khoản trưởng phòng và kết nối mạng.");
+    if(typeof present!=="boolean"||(!memberId&&!present))throw new Error("Trạng thái có mặt không hợp lệ.");
+    if(!roomReady||!memberDataReady)throw new Error("Dữ liệu phòng đang đồng bộ. Hãy thử lại.");
+    const actor=user.uid,epoch=dataGeneration;
+    const result=await runTransaction(db,async tx=>{
+      const room=await tx.get(roomRef),payload=clone(room.data()?.payload);
+      const memberIds=new Set(Object.keys(payload?.members||{}));
+      if(!payload?.members||(memberId&&!memberIds.has(memberId)))throw new Error("Thành viên không còn trong phòng.");
+      const targets=new Set([...memberDataByUid.keys(),...[...accessByUid.values()].filter(item=>item.active&&item.memberId).map(item=>item.uid)]);
+      const snapshots=await Promise.all([...targets].sort().map(uid=>tx.get(doc(memberDataCollection,uid))));
+      const presence={...payload.presence};
+      for(const snapshot of snapshots){
+        const data=snapshot.data();
+        if(memberIds.has(data?.memberId)&&typeof data.presence==="boolean"){
+          presence[data.memberId]=data.presence;
+        }
+      }
+      const selected=memberId?[memberId]:[...memberIds];
+      const updates=Object.fromEntries(selected.map(id=>[id,present]));
+      const nextPresence={...presence,...updates};
+      const start=parseDateKey(weekStart),schedule=start&&dateKey(addUtcDays(start,6))>=roomDateKey()
+        ?payload.schedules?.[weekStart]:null;
+      if(schedule&&schedule.id!==scheduleId)throw new Error("Lịch vừa thay đổi. Hãy mở lại lịch rồi đánh dấu có mặt.");
+      const editableSchedule=schedule&&!payload._sync?.deletedSchedules?.[weekStart]?schedule:null;
+      let changes=[],scheduleChanged=false;
+      const reports=new Map();
+      const readReport=async(taskId,personId)=>{
+        const id=taskDocId(weekStart,taskId,personId);
+        if(!reports.has(id))reports.set(id,await tx.get(doc(taskCollection,id)));
+        return reports.get(id);
+      };
+      const staleReports=new Set();
+      if(editableSchedule){
+        const candidates=editableSchedule.assignments.filter(task=>!task.completed&&!task.cut&&task.personId&&nextPresence[task.personId]===false);
+        const protectedTasks=new Set();
+        for(const task of candidates){
+          const report=await readReport(task.taskId,task.personId);
+          const data=report.data();
+          if(data?.scheduleId===scheduleId&&["submitted","approved"].includes(data.status))protectedTasks.add(task.taskId);
+        }
+        const settings=payload.settings||{},members=Object.values(payload.members);
+        const history=Object.entries(payload.schedules||{}).filter(([week])=>!payload._sync?.deletedSchedules?.[week]).map(([,item])=>item);
+        changes=planCleaningAbsence({schedule:editableSchedule,members,presence:nextPresence,tasks,schedules:history,
+          weights:{...settings.weights,lavabo:4,rac:2},adjustments:settings.cleaningPointAdjustments,resetThrough:settings.cleaningPointsResetThrough,protectedTasks});
+        for(const {before,after} of changes){
+          for(const id of new Set([before.personId,after.personId].filter(Boolean))){
+            const report=await readReport(before.taskId,id);
+            if(report.exists())staleReports.add(report.ref);
+          }
+          Object.assign(before,after);
+          delete before.completedAt;
+          delete before.needsRedo;
+        }
+        const absent=members.filter(member=>nextPresence[member.id]===false);
+        const absentMemberIds=absent.map(member=>member.id),absentNames=absent.map(member=>member.name);
+        scheduleChanged=changes.length>0||!jsonEqual(absentMemberIds,editableSchedule.absentMemberIds)||!jsonEqual(absentNames,editableSchedule.absentNames);
+        if(scheduleChanged)Object.assign(editableSchedule,{absentMemberIds,absentNames,updatedAt:new Date().toISOString()});
+      }
+      if(user?.uid!==actor||epoch!==dataGeneration||!isAdmin())throw new Error("Phiên hoặc quyền truy cập đã thay đổi.");
+      payload.presence={...payload.presence,...updates};
+      const fields=["revision",increment(1),"lastAdminUid",actor,"lastDeviceId",deviceId,"updatedAt",serverTimestamp()];
+      for(const id of selected)fields.push(new FieldPath("payload","presence",id),present);
+      if(scheduleChanged)fields.push(new FieldPath("payload","schedules",weekStart),editableSchedule);
+      tx.update(roomRef,...fields);
+      const mirrored=[];
+      for(const snapshot of snapshots){
+        const data=snapshot.data();
+        if(selected.includes(data?.memberId)&&data.presence!==present){
+          tx.update(snapshot.ref,{presence:present,updatedBy:actor,updatedAt:serverTimestamp()});
+          mirrored.push([snapshot.id,{...data,presence:present}]);
+        }
+      }
+      for(const ref of staleReports)tx.delete(ref);
+      const member=payload.members[memberId];
+      const summary=member?`${member.name}: ${present?"Có mặt":"Vắng"}`:"Đánh dấu tất cả có mặt";
+      await writeAudit({action:member?"UPDATE_PRESENCE":"SET_ALL_PRESENCE",targetMemberId:memberId,
+        summary:changes.length?`${summary} · tự xếp lại ${changes.length} việc tuần ${weekStart}`:summary},tx);
+      return {payload,mirrored,revision:(Number(room.data()?.revision)||0)+1,changed:changes.length};
+    });
+    if(user?.uid===actor&&epoch===dataGeneration&&isAdmin()&&result.revision>=remoteRevision){
+      for(const [uid,data] of result.mirrored)memberDataByUid.set(uid,data);
+      acceptRoomShape(result.payload,result.revision);
+    }
+    return result.changed;
   };
 
   const saveBillingDays=async({month,billId,personId,memberId,changes,audit})=>{
@@ -870,6 +958,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
         }
         task.personId=memberId;task.personName=member?.name||"Tạm cắt";task.cut=!member;
         task.completed=false;task.reassigned=true;task.reason={kind:member?"fixed":"exempt"};
+        delete task.autoAbsence;
         delete task.completedAt;
         delete task.needsRedo;
       }
@@ -1005,7 +1094,7 @@ export function createP708SecureEngine({firebaseConfig,roomCode,deviceId,onShape
     started=false;
   };
   const writes={requestAccess,cancelAccessRequest,dismissAccessRequest,approveRequest,updateAccess,revokeAccess,recordShape,
-    saveOwnPresence,saveBillingDays,closeBillingPeriod,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,editScheduleAssignments,reconcileTaskSubmissions,
+    saveOwnPresence,setCleaningPresence,saveBillingDays,closeBillingPeriod,submitTask,reviewTask,completeTask,reopenTask,requestTaskSwap,reviewTaskSwap,editScheduleAssignments,reconcileTaskSubmissions,
     deleteTaskSubmissionsForWeek,deleteAccountFromRoom,cleanupAuditLogs,deleteStock};
   for(const key of Object.keys(writes))writes[key]=trackWrite(writes[key]);
   return {start,stop,signInGoogle,signOut,retryAccess,environment,forceSync,flush,billingCloseSnapshot,...writes,
